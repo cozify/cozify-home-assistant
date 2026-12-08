@@ -45,7 +45,7 @@ rules:
   docs-installation-parameters: done
   entity-unavailable:
     status: exempt
-    comment: The entities show what was learned, kept in the local database, and that stays true while the meter is down. The status sensor's meter attribute tells when readings are missing; nothing is fed then.
+    comment: The entities are the learning's conclusions, not readings. Learned appliances, events and today's split stay valid while the meter is down, and an appliance's on state ends by its own timeout when no readings come. The status sensor's meter attribute tells when readings are missing; nothing is fed then.
   integration-owner: done
   log-when-unavailable:
     status: done

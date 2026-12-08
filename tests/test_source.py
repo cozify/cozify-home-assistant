@@ -95,6 +95,17 @@ async def test_a_cozify_han_is_found_from_its_unique_ids(hass):
     assert resolve(hass, {"source": "cozify_han", "meter_entry": "other"}) is None
 
 
+async def test_disabled_han_sensors_count_as_missing(hass):
+    _han_entry, _dev, ids = _han(hass)
+    reg = er.async_get(hass)
+    for key in ("pe_2", "r_1"):
+        reg.async_update_entity(ids[key], disabled_by=er.RegistryEntryDisabler.USER)
+    meter = resolve(hass, {"source": "cozify_han", "meter_entry": HAN_ID})
+    assert meter.export == [] and meter.reactive == [] and len(meter.power) == 3   # never read: no state
+    reg.async_update_entity(ids["pi_3"], disabled_by=er.RegistryEntryDisabler.USER)
+    assert resolve(hass, {"source": "cozify_han", "meter_entry": HAN_ID}) is None
+
+
 async def test_a_cozify_han_without_export_or_reactive_power_still_works(hass):
     _han(hass, keys=("pi_1", "pi_2", "pi_3", "pe_1"))
     meter = resolve(hass, {"source": "cozify_han", "meter_entry": HAN_ID})

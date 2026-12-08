@@ -1,6 +1,6 @@
 # Problem reports from the Cozify Home Assistant integrations: the shared standard (version 3)
 
-Cozify HAN, Cozify HUB and Cozify Energy let a user report a problem the same way, so that support finds the reports the same way in Freshdesk and one tool decodes them all. This file is the standard. Cozify Energy follows it (`custom_components/cozify_energy/report.py`, `tools/decode_report.py`); the copy in each repository is the same.
+Cozify HAN, Cozify HUB and Cozify Energy let a user report a problem the same way, so that support finds the reports the same way in Freshdesk and one tool decodes them all. This file is the standard. Cozify Energy follows it (`custom_components/cozify_energy/report.py`, `tools/decode_report.py`).
 
 Changes in version 3 (2026-12-07): the mail and the file are plain text from top to bottom. The packed block of versions 1 and 2 is gone; the JSON is only in the file, readable. Changes in version 2: a summary in the mail, the function is on in every build, rooms and other devices are never named, and address keys are matched whatever their case.
 

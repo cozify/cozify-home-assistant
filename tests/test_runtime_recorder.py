@@ -385,6 +385,8 @@ async def test_backfill_counts_today_and_survives_every_bonus_failing(hass, mock
     hass.states.async_set("sensor.plug_power", "0", {"unit_of_measurement": "W"})
     start = dt_util.start_of_local_day().timestamp()
     now = dt_util.utcnow().timestamp()
+    if now - start < 700:
+        pytest.skip("too close to midnight: the readings below would lie in the future")
     t0 = max(start, now - 1800)
     rows = {
         "sensor.plug_power": [
@@ -407,7 +409,7 @@ async def test_backfill_counts_today_and_survives_every_bonus_failing(hass, mock
             caplog.at_level(logging.WARNING, logger="custom_components.cozify_energy.nilm_runtime"):
         await rt.async_backfill_today()
     assert rt.store.rejudge is False
-    assert plug.wh == pytest.approx(1000.0 * (min(600.0, now - t0)) / 3600.0, rel=0.01)
+    assert plug.wh == pytest.approx(1000.0 * 600.0 / 3600.0, rel=0.01)
     assert plug.cost == pytest.approx(plug.wh / 1000.0 * 0.2, rel=0.01)
     assert plug.peak == 1000.0
     warned = [r.getMessage() for r in caplog.records

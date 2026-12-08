@@ -53,6 +53,8 @@ def _han_1_1(hass, tmp_path, options=None, entry_id=HAN_ID, title="Cozify HAN"):
         object_id = entity_id.split(".", 1)[1] if entry_id == HAN_ID else f"{entry_id}_{suffix}"
         learning[suffix] = reg.async_get_or_create(domain, "cozify_han", f"{entry_id}_{suffix}", config_entry=han,
                                                    device_id=dev.id, suggested_object_id=object_id).entity_id
+        # after a restart Home Assistant shows an entity that nothing provides as restored and unavailable
+        hass.states.async_set(learning[suffix], "unavailable", {"restored": True})
     db = tmp_path / ".storage" / f"cozify_han_appliances_{entry_id}.db"
     db.parent.mkdir(parents=True, exist_ok=True)
     store = Store(db)
@@ -64,6 +66,8 @@ def _han_1_1(hass, tmp_path, options=None, entry_id=HAN_ID, title="Cozify HAN"):
 async def _take_over(hass, han_id=HAN_ID):
     result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
     assert result["type"] is FlowResultType.MENU and "takeover" in result["menu_options"]
+    if han_id == HAN_ID and len(takeover.candidates(hass)) == 1:
+        assert "han" not in result["menu_options"]      # picked as a plain meter, the learning would stay behind
     result = await hass.config_entries.flow.async_configure(result["flow_id"], {"next_step_id": "takeover"})
     assert result["step_id"] == "takeover"
     return await hass.config_entries.flow.async_configure(result["flow_id"], {"meter_entry": han_id})
@@ -96,7 +100,8 @@ async def test_taking_over_moves_options_database_and_entities_and_keeps_the_ids
         assert e.platform == DOMAIN and e.config_entry_id == entry.entry_id, entity_id
         assert e.unique_id == f"{entry.entry_id}_{suffix}"
         assert reg.async_get_entity_id(domain, "cozify_han", f"{HAN_ID}_{suffix}") is None
-    assert hass.states.get("sensor.cozify_han_appliance_learning_status") is not None
+    status = hass.states.get("sensor.cozify_han_appliance_learning_status")
+    assert status is not None and status.state != "unavailable" and "restored" not in status.attributes
     device, = dr.async_entries_for_config_entry(dr.async_get(hass), entry.entry_id)
     assert reg.async_get(learning["nilm_pick"]).device_id == device.id
     # the HAN keeps its meter and cost entities

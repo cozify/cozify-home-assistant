@@ -129,7 +129,8 @@ async def test_a_hub_device_that_lost_its_power_sensor(hass):
 
 async def test_the_meter_entities_can_be_changed_later(hass, mock_meter):
     mock_meter()
-    entry = MockConfigEntry(domain=DOMAIN, data=METER_DATA, options={"setup_done": True})
+    entry = MockConfigEntry(domain=DOMAIN, data=METER_DATA, options={"setup_done": True},
+                            unique_id=f"entities_{POWER[0]}")
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
@@ -142,6 +143,7 @@ async def test_the_meter_entities_can_be_changed_later(hass, mock_meter):
     assert result["type"] is FlowResultType.ABORT and result["reason"] == "reconfigure_successful"
     await hass.async_block_till_done()
     assert entry.data["power"] == [TOTAL] and entry.data["price"] is None
+    assert entry.unique_id == f"entities_{TOTAL}"
 
 
 async def test_the_price_of_a_han_or_hub_meter_can_be_changed_later(hass, mock_meter):

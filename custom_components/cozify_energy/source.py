@@ -104,7 +104,12 @@ class Meter:
 
 def _han(hass: HomeAssistant, entry_id: str) -> Meter | None:
     reg = er.async_get(hass)
-    find = lambda key: reg.async_get_entity_id("sensor", HAN_DOMAIN, f"{entry_id}_{key}")  # noqa: E731
+
+    def find(key: str) -> str | None:
+        """The HAN's sensor for a key; a sensor the user disabled is not there (it has no state)."""
+        eid = reg.async_get_entity_id("sensor", HAN_DOMAIN, f"{entry_id}_{key}")
+        return eid if eid and not reg.entities[eid].disabled_by else None
+
     power = [find(k) for k in HAN_KEYS[POWER]]
     if not all(power):
         return None

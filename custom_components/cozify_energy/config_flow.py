@@ -145,7 +145,7 @@ class CozifyEnergyConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         menu = []
         if takeover.candidates(self.hass):
             menu.append("takeover")
-        if han_entries(self.hass):
+        if self._han_meters():
             menu.append("han")
         if hub_meters(self.hass):
             menu.append("hub")
@@ -176,9 +176,15 @@ class CozifyEnergyConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         return self.async_show_form(step_id="takeover", errors=errors, data_schema=vol.Schema({
             vol.Required(METER_ENTRY, default=next(iter(found))): _pick(found)}))
 
+    def _han_meters(self) -> dict[str, str]:
+        """Cozify HAN entries to pick as the meter. One whose learning waits to be taken over is offered
+        only by the take-over step: picked here, what it learned would be left behind for good."""
+        waiting = {e.entry_id for e in takeover.candidates(self.hass)}
+        return {e.entry_id: e.title for e in han_entries(self.hass) if e.entry_id not in waiting}
+
     async def async_step_han(self, user_input=None):
         """A Cozify HAN: its sensors are found by themselves."""
-        found = {e.entry_id: e.title for e in han_entries(self.hass)}
+        found = self._han_meters()
         errors: dict[str, str] = {}
         if user_input is not None:
             han_id = user_input[METER_ENTRY]
@@ -264,7 +270,8 @@ class CozifyEnergyConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 data = entities_from(user_input)
                 errors = validate_entities(self.hass, data)
                 if not errors:
-                    return self.async_update_reload_and_abort(entry, data={**entry.data, **data})
+                    return self.async_update_reload_and_abort(
+                        entry, unique_id=f"{SOURCE_ENTITIES}_{data[POWER][0]}", data={**entry.data, **data})
                 defaults = data
             return self.async_show_form(step_id="reconfigure", errors=errors, data_schema=entities_schema(defaults))
         if user_input is not None:
