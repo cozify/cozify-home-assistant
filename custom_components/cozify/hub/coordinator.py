@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import timedelta
 import logging
 from typing import Any
 
@@ -19,12 +18,14 @@ from .api import (
     CozifyHubRemoteRefused,
 )
 from .const import (
+    CONF_CLOUD_URL,
+    CONNECTION_MODE_CLOUD,
     CONNECTION_MODE_LOCAL,
     DEFAULT_SCAN_INTERVAL_CLOUD,
     DEFAULT_SCAN_INTERVAL_LOCAL,
     DOMAIN,
 )
-from .connection import async_clear_remote_issues, async_raise_remote_issue
+from .connection import async_clear_refusal, async_record_refusal
 
 try:
     from homeassistant.helpers.update_coordinator import UpdateFailedUnreachable
@@ -32,11 +33,6 @@ except ImportError:  # Home Assistant before 2026.12: the coordinator logs a pla
     UpdateFailedUnreachable = UpdateFailed
 
 _LOGGER = logging.getLogger(__name__)
-
-# After the relay refuses (402/403), ask again after 10 min, then 20, 40, and every hour: it only changes when
-# remote use is turned on for the hub, and the entry turns local by itself as soon as the hub is found.
-REMOTE_REFUSED_FIRST = timedelta(minutes=10)
-REMOTE_REFUSED_MAX = timedelta(hours=1)
 
 
 def _phase(values, index: int) -> float | None:
@@ -71,7 +67,6 @@ class CozifyHubCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.han_links: dict[str, str] = {}
         self.connection_mode = connection_mode
         self.remote_refused: str | None = None  # the relay's last refusal (an issue is open), else None
-        self._refusals = 0
         self._interval = (DEFAULT_SCAN_INTERVAL_LOCAL
                           if connection_mode == CONNECTION_MODE_LOCAL
                           else DEFAULT_SCAN_INTERVAL_CLOUD)
@@ -79,18 +74,21 @@ class CozifyHubCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                          update_interval=self._interval)
 
     def _refused(self, err: CozifyHubRemoteRefused) -> UpdateFailed:
-        """The relay refused: a repair issue, and the next attempt later each time (see REMOTE_REFUSED_*)."""
+        """The relay refused: a repair issue, and the next attempt later each time (connection.py)."""
         self.remote_refused = err.reason
-        async_raise_remote_issue(self.hass, self._entry, err.reason)
-        self.update_interval = min(REMOTE_REFUSED_FIRST * 2 ** min(self._refusals, 8), REMOTE_REFUSED_MAX)
-        self._refusals += 1
+        self.update_interval = async_record_refusal(self.hass, self._entry, err.reason)
         return UpdateFailed(f"Cozify HUB through the cloud: {err}")
 
     def _answered(self) -> None:
-        if self.remote_refused is not None or self._refusals:
-            async_clear_remote_issues(self.hass, self._entry)
-            self.remote_refused, self._refusals = None, 0
+        if self.remote_refused is not None:
+            async_clear_refusal(self.hass, self._entry)
+            self.remote_refused = None
             self.update_interval = self._interval
+        if (self.connection_mode == CONNECTION_MODE_CLOUD
+                and self._entry.data.get(CONF_CLOUD_URL) != self.api.cloud_url):
+            # the cloud that answers for the hub, for the next start (it may have moved with its firmware)
+            self.hass.config_entries.async_update_entry(
+                self._entry, data={**self._entry.data, CONF_CLOUD_URL: self.api.cloud_url})
 
     async def _async_update_data(self) -> dict[str, Any]:
         """Fetch the devices, and rooms, scenes, groups and alarms alongside them.

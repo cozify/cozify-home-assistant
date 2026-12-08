@@ -25,9 +25,10 @@ from custom_components.cozify.hub.api import (
     CozifyHubRemoteNotAllowed,
     CozifyHubRemoteRefused,
 )
-from custom_components.cozify.hub.coordinator import REMOTE_REFUSED_FIRST, REMOTE_REFUSED_MAX
+from custom_components.cozify.hub.connection import REMOTE_REFUSED_FIRST, REMOTE_REFUSED_MAX
 
 from ..common import MockConfigEntry, async_fire_time_changed
+from custom_components.cozify.hub import api as hub_api_module, connection
 from .conftest import EMAIL, HUB_ID, HUB_IP, HUB_VERSION, HubHttp, entry_data
 from .test_config_flow import NEW, OLD, account, hub_key
 
@@ -60,8 +61,9 @@ def cloud_api(session, **kw):
     ({"status": 400, "text": "bad request"}, CozifyHubConnectionError),
 ])
 async def test_relay_answers_are_told_apart(session, aioclient_mock, answer, error):
-    aioclient_mock.get(f"{NEW}/hub/remote/cc/1.14/devices", **answer)
-    aioclient_mock.get(f"{NEW}/hub/remote/hub", **answer)
+    for cloud in (NEW, OLD):  # "not connected" is asked of the other cloud too
+        aioclient_mock.get(f"{cloud}/hub/remote/cc/1.14/devices", **answer)
+        aioclient_mock.get(f"{cloud}/hub/remote/hub", **answer)
     with pytest.raises(error):
         await cloud_api(session).get_devices()
     with pytest.raises(error):
@@ -85,8 +87,8 @@ async def test_local_403_still_asks_to_sign_in_again(session, aioclient_mock):
 async def test_the_relay_probe_asks_both_clouds(session, aioclient_mock):
     aioclient_mock.get(f"{NEW}/hub/remote/hub", **NOT_CONNECTED)
     aioclient_mock.get(f"{OLD}/hub/remote/hub", json={**REMOTE_INFO, "version": "1.14.12.20"})
-    info = await CozifyHubAuth(session).get_hub_info_remote("cloud-token", "hub-key")
-    assert info["hubId"] == HUB_ID and info["version"] == "1.14.12.20"
+    cloud, info = await CozifyHubAuth(session).get_hub_info_remote("cloud-token", "hub-key")
+    assert cloud == OLD and info["hubId"] == HUB_ID and info["version"] == "1.14.12.20"
     for call in aioclient_mock.mock_calls:
         assert (call[3]["Authorization"], call[3]["X-Hub-Key"]) == ("cloud-token", "hub-key")
 
@@ -142,7 +144,7 @@ async def _unload(hass, result):
 
 async def test_relay_reaches_the_hub_and_the_user_picks_remote(hass, cloud, hub_api):
     cloud["get_hub_info_remote"].side_effect = None
-    cloud["get_hub_info_remote"].return_value = dict(REMOTE_INFO)
+    cloud["get_hub_info_remote"].return_value = (NEW, dict(REMOTE_INFO))
     result = await _signed_in(hass)
     assert result["type"] is FlowResultType.MENU and result["step_id"] == "hub_remote"
     assert result["menu_options"] == ["hub_remote_use", "hub_ip"]
@@ -151,13 +153,13 @@ async def test_relay_reaches_the_hub_and_the_user_picks_remote(hass, cloud, hub_
     result = await hass.config_entries.flow.async_configure(result["flow_id"], {"next_step_id": "hub_remote_use"})
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert result["data"] == entry_data(connection_mode="cloud", hub_host=None, hub_name="Home hub",
-                                        hub_version=HUB_VERSION)
+                                        hub_version=HUB_VERSION, cloud_url=NEW)
     await _unload(hass, result)
 
 
 async def test_relay_reaches_the_hub_and_the_user_enters_the_address(hass, cloud, hub_api):
     cloud["get_hub_info_remote"].side_effect = None
-    cloud["get_hub_info_remote"].return_value = dict(REMOTE_INFO)
+    cloud["get_hub_info_remote"].return_value = (NEW, dict(REMOTE_INFO))
     result = await _signed_in(hass)
     result = await hass.config_entries.flow.async_configure(result["flow_id"], {"next_step_id": "hub_ip"})
     assert result["type"] is FlowResultType.FORM and result["step_id"] == "hub_ip" and not result["errors"]
@@ -184,7 +186,7 @@ async def test_relay_refused_still_asks_the_address_saying_why(hass, cloud, hub_
 
 async def test_relay_answering_for_another_hub_is_not_offered(hass, cloud):
     cloud["get_hub_info_remote"].side_effect = None
-    cloud["get_hub_info_remote"].return_value = {**REMOTE_INFO, "hubId": OTHER_ID}
+    cloud["get_hub_info_remote"].return_value = (NEW, {**REMOTE_INFO, "hubId": OTHER_ID})
     result = await _signed_in(hass)
     assert result["step_id"] == "hub_ip" and not result["errors"]
 
@@ -250,7 +252,7 @@ async def _setup(hass, entry):
 
 async def test_a_remote_entry_found_at_start_starts_local(hass, cloud, hub_api):
     cloud["get_lan_addresses"].return_value = ["192.0.2.10", HUB_IP]
-    cloud["get_hub_info_local"].side_effect = lambda host: (
+    cloud["get_hub_info_local"].side_effect = lambda host, **kw: (
         {"reachable": True, "online": True, "hubId": HUB_ID, "version": HUB_VERSION} if host == HUB_IP
         else {"reachable": False, "online": False})
     entry = _remote_entry()
@@ -404,15 +406,14 @@ async def test_turning_local_clears_the_relay_issue(hass, cloud, hub_api):
     assert await hass.config_entries.async_unload(entry.entry_id)
 
 
-async def test_a_refusal_at_start_clears_when_the_relay_answers_again(hass, cloud, hub_api):
-    """Refused at the first setup, answering at a later one while still remote: the issue goes."""
+async def test_a_refusal_at_start_clears_when_the_relay_answers_again(hass, cloud, hub_api, freezer):
+    """Refused at the first setup, answering at the retry after the wait while still remote: the issue goes."""
     hub_api["get_devices"].side_effect = CozifyHubRemoteNotAllowed("402")
     entry = _remote_entry()
     await _setup(hass, entry)
     assert _issue(hass, "remote_not_allowed", entry) is not None
     hub_api["get_devices"].side_effect = None
-    await hass.config_entries.async_reload(entry.entry_id)
-    await hass.async_block_till_done()
+    await _retry_after(hass, freezer, timedelta(minutes=11))
     assert entry.state is ConfigEntryState.LOADED and entry.data["connection_mode"] == "cloud"
     assert _issue(hass, "remote_not_allowed", entry) is None
     assert hass.states.get(CONNECTION).state == "remote"
@@ -427,3 +428,212 @@ async def test_removing_a_waiting_entry_leaves_no_issue(hass, cloud, hub_api):
     await hass.config_entries.async_remove(entry.entry_id)
     await hass.async_block_till_done()
     assert _issue(hass, "remote_refused", entry) is None
+
+
+async def _retry_after(hass, freezer, wait):
+    """Let time pass so that Home Assistant's setup retry (and anything else due) runs."""
+    freezer.tick(wait)
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+
+async def test_setup_retries_honour_the_refusal_backoff(hass, cloud, hub_api, freezer):
+    """The refusals count across setup retries (each makes a new coordinator): 10, 20, 40 min, then 1 h. A retry
+    before the wait is over looks for the hub locally but does not ask the relay."""
+    hub_api["get_devices"].side_effect = CozifyHubRemoteRefused("403")
+    entry = _remote_entry()
+    await _setup(hass, entry)
+    assert entry.state is ConfigEntryState.SETUP_RETRY
+    relay_calls = hub_api["get_devices"].await_count
+    for minutes in (10, 20, 40, 60, 60):
+        refusal = connection.async_refusal(hass, entry)
+        assert refusal.not_before - dt_util.utcnow() == timedelta(minutes=minutes)
+        searches = cloud["get_lan_addresses"].await_count
+        # Home Assistant's own retries before the wait is over (before 2026.12 every 5 s … 10 min)
+        await _retry_after(hass, freezer, timedelta(minutes=minutes) - timedelta(seconds=30))
+        assert hub_api["get_devices"].await_count == relay_calls  # the relay is not asked
+        assert entry.state is ConfigEntryState.SETUP_RETRY
+        await _retry_after(hass, freezer, timedelta(seconds=31))
+        if hub_api["get_devices"].await_count == relay_calls:  # the next retry falls after the wait
+            await _retry_after(hass, freezer, timedelta(minutes=10))
+        assert hub_api["get_devices"].await_count == relay_calls + 1  # asked once more, and refused again
+        assert cloud["get_lan_addresses"].await_count > searches  # every retry looked for the hub locally
+        relay_calls = hub_api["get_devices"].await_count
+    assert connection.async_refusal(hass, entry).count == 6
+    await hass.config_entries.async_remove(entry.entry_id)
+
+
+def test_setup_waits_with_retry_after_where_home_assistant_takes_it(hass):
+    refusal = connection.Refusal("remote_not_allowed", 1, dt_util.utcnow() + timedelta(minutes=10))
+    err = connection.remote_not_ready(refusal)
+    if connection.RETRY_AFTER_HONOURED:  # Home Assistant 2026.12 and later
+        assert 590 < err.retry_after <= 600
+    assert "asking again in 10 min" in str(err)
+
+
+def test_the_refusal_waits():
+    assert [connection.refusal_wait(n) for n in (1, 2, 3, 4, 5, 100)] == [
+        timedelta(minutes=10), timedelta(minutes=20), timedelta(minutes=40), timedelta(hours=1), timedelta(hours=1),
+        timedelta(hours=1)]
+
+
+async def test_a_user_reload_of_a_waiting_entry(hass, cloud, hub_api):
+    hub_api["get_devices"].side_effect = CozifyHubRemoteNotAllowed("402")
+    entry = _remote_entry()
+    await _setup(hass, entry)
+    hub_api["get_devices"].side_effect = None
+    await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    if connection.RETRY_AFTER_HONOURED:  # Home Assistant 2026.12 and later: a reload asks at once
+        assert entry.state is ConfigEntryState.LOADED
+        assert await hass.config_entries.async_unload(entry.entry_id)
+    else:  # before: the wait holds until it is over
+        assert entry.state is ConfigEntryState.SETUP_RETRY
+        await hass.config_entries.async_remove(entry.entry_id)
+
+
+# ── which cloud the relay goes to ──
+
+async def test_the_cloud_that_answered_is_used_without_a_version(session, aioclient_mock):
+    aioclient_mock.get(f"{OLD}/hub/remote/cc/1.14/devices", json={"d": {}})
+    api = cloud_api(session, cloud_url=OLD)
+    assert await api.get_devices() == {"d": {}} and api.cloud_url == OLD
+
+
+async def test_an_unknown_cloud_address_is_not_taken(session, aioclient_mock):
+    assert cloud_api(session, cloud_url="https://example.com/ui/0.2").cloud_url == NEW
+    assert cloud_api(session, cloud_url=OLD, hub_version="1.15.0.1").cloud_url == OLD  # the observed one wins
+
+
+@pytest.mark.parametrize(("pinned", "version", "answers_on"), [
+    (None, None, OLD),  # an entry made before the cloud was kept: the version-derived cloud says not connected
+    (OLD, "1.14.12.20", NEW),  # the hub moved to the newer cloud with its firmware
+])
+async def test_not_connected_tries_the_other_cloud_and_keeps_it(session, aioclient_mock, pinned, version, answers_on):
+    other = NEW if answers_on == OLD else OLD
+    aioclient_mock.get(f"{other}/hub/remote/cc/1.14/devices", **NOT_CONNECTED)
+    aioclient_mock.get(f"{answers_on}/hub/remote/cc/1.14/devices", json={"d": {}})
+    api = cloud_api(session, cloud_url=pinned, hub_version=version)
+    assert await api.get_devices() == {"d": {}}
+    assert api.cloud_url == answers_on
+    assert await api.get_devices() == {"d": {}}
+    assert [str(c[1]).split("/ui/")[0] for c in aioclient_mock.mock_calls] == [
+        other.split("/ui/")[0], answers_on.split("/ui/")[0], answers_on.split("/ui/")[0]]
+
+
+async def test_offline_on_both_clouds_stays_on_the_first(session, aioclient_mock):
+    for cloud in (NEW, OLD):
+        aioclient_mock.get(f"{cloud}/hub/remote/cc/1.14/devices", **NOT_CONNECTED)
+    api = cloud_api(session, cloud_url=OLD)
+    with pytest.raises(CozifyHubOffline):
+        await api.get_devices()
+    assert api.cloud_url == OLD
+
+
+async def test_the_entry_keeps_the_cloud_that_answers(hass, aioclient_mock):
+    """An entry without the field (made by an earlier release) learns its cloud on the first answer."""
+    for cloud in (NEW, OLD):
+        aioclient_mock.get(f"{cloud}/hub/lan_ip", json=[])
+    aioclient_mock.get(f"{NEW}/hub/remote/hub", **NOT_CONNECTED)
+    aioclient_mock.get(f"{NEW}/hub/remote/cc/1.14/devices", **NOT_CONNECTED)
+    HubHttp(aioclient_mock, base=f"{OLD}/hub/remote/cc/1.14", version="1.14.12.20")
+    entry = _remote_entry()
+    await _setup(hass, entry)
+    assert entry.state is ConfigEntryState.LOADED
+    assert entry.data["cloud_url"] == OLD
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_the_probe_does_not_wait_for_a_silent_cloud(session, aioclient_mock):
+    """One cloud answers at once, the other never: the answer comes back at once and the other request ends."""
+    import asyncio
+
+    from ..common import AiohttpClientMockResponse
+
+    never = asyncio.Event()
+    cancelled = []
+
+    async def silent(method, url, data):
+        try:
+            await never.wait()
+        except asyncio.CancelledError:
+            cancelled.append(url)
+            raise
+        return AiohttpClientMockResponse(method, url, status=500)
+
+    aioclient_mock.get(f"{NEW}/hub/remote/hub", json=dict(REMOTE_INFO))
+    aioclient_mock.get(f"{OLD}/hub/remote/hub", side_effect=silent)
+    async with asyncio.timeout(1):
+        cloud, info = await CozifyHubAuth(session).get_hub_info_remote("cloud-token", "hub-key")
+    assert cloud == NEW and info["hubId"] == HUB_ID
+    assert len(cancelled) == 1
+
+
+# ── many candidates ──
+
+class _Lan:
+    """Candidate addresses behind a shared public address: most never answer, a few are hubs."""
+
+    def __init__(self, hubs, delay=0.0, stale=3600):
+        self.hubs, self.delay, self.stale = hubs, delay, stale
+        self.asked, self.running, self.most = [], 0, 0
+
+    async def __call__(self, address, timeout=None):
+        import asyncio
+
+        self.asked.append(address)
+        self.running += 1
+        self.most = max(self.most, self.running)
+        try:
+            if address in self.hubs:
+                await asyncio.sleep(self.delay)
+                return {"reachable": True, "online": True, "hubId": self.hubs[address]}
+            await asyncio.sleep(self.stale)  # a stale row: nothing there until the probe's timeout
+            return {"reachable": False, "online": False}
+        finally:
+            self.running -= 1
+
+
+CANDIDATES = [f"198.51.100.{i}" for i in range(249)]  # as many as one shared public address gave
+
+
+@pytest.fixture
+def many(monkeypatch):
+    def setup(hubs, deadline=0.3, delay=0.0, stale=3600):
+        lan = _Lan(hubs, delay, stale)
+        monkeypatch.setattr(CozifyHubAuth, "get_lan_addresses", AsyncMockList(CANDIDATES))
+        monkeypatch.setattr(CozifyHubAuth, "get_hub_info_local", lambda self, address, timeout=None: lan(address))
+        monkeypatch.setattr(hub_api_module, "SEARCH_DEADLINE_S", deadline)
+        return lan
+    return setup
+
+
+def AsyncMockList(value):
+    from unittest.mock import AsyncMock
+    return AsyncMock(return_value=list(value))
+
+
+async def test_many_candidates_are_asked_a_few_at_a_time_and_stop_at_the_hub(hass, many):
+    lan = many({CANDIDATES[40]: HUB_ID, CANDIDATES[200]: OTHER_ID}, deadline=5, stale=0.01)
+    found = await CozifyHubAuth(None).find_hubs("cloud-token", wanted={HUB_ID})
+    assert found == {HUB_ID: (CANDIDATES[40], {"reachable": True, "online": True, "hubId": HUB_ID})}
+    assert lan.most <= hub_api_module.SEARCH_CONCURRENCY
+    assert CANDIDATES[200] not in lan.asked  # stopped once the hub looked for answered
+
+
+async def test_many_candidates_end_at_the_deadline(hass, many):
+    import asyncio
+
+    lan = many({CANDIDATES[240]: HUB_ID}, deadline=0.2)
+    async with asyncio.timeout(1):
+        found = await CozifyHubAuth(None).find_hubs("cloud-token", wanted={HUB_ID})
+    assert found == {}  # its turn never came before the deadline: the next search tries again
+    assert len(lan.asked) == hub_api_module.SEARCH_CONCURRENCY and lan.running == 0  # the rest were cancelled
+
+
+async def test_without_a_wanted_hub_every_hub_answering_is_kept(hass, many):
+    lan = many({CANDIDATES[3]: HUB_ID, CANDIDATES[5]: OTHER_ID, CANDIDATES[7]: HUB_ID}, deadline=5, stale=0.001)
+    found = await CozifyHubAuth(None).find_hubs("cloud-token")
+    assert {hub_id: address for hub_id, (address, _) in found.items()} == {
+        HUB_ID: CANDIDATES[3], OTHER_ID: CANDIDATES[5]}
+    assert len(lan.asked) == len(CANDIDATES) and lan.most <= hub_api_module.SEARCH_CONCURRENCY

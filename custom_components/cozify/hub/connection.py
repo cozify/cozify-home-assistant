@@ -9,19 +9,26 @@
   relay) keeps looking for the hub on the local network: at every setup, every LOCAL_SEARCH_INTERVAL while loaded,
   and whenever the hub announces itself over mDNS. As soon as a local address answers as the hub, the entry turns
   local with that address and reloads.
-- The relay's refusals, no remote use (402) and no role or an inactive hub (403), are a repair issue, and the
-  coordinator backs off (coordinator.py) instead of asking again every 30 s.
+- The relay's refusals, no remote use (402) and no role or an inactive hub (403), are a repair issue, and the relay
+  is asked again only after REMOTE_REFUSED_FIRST, doubling up to REMOTE_REFUSED_MAX. The count is kept per entry
+  in hass.data, so it carries over setup retries (each makes a new coordinator). From Home Assistant 2026.12 the
+  setup retry waits that long itself (ConfigEntryNotReady retry_after); before, a retry before the wait is over only
+  looks for the hub locally. Unloading a loaded entry forgets the refusals: the next setup asks at once.
 """
 from __future__ import annotations
 
-from datetime import timedelta
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+import inspect
 import logging
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import ConfigEntryNotReady
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.util import dt as dt_util
 
 from .api import CozifyHubAuth
 from .const import (
@@ -40,6 +47,13 @@ from .const import (
 _LOGGER = logging.getLogger(__name__)
 
 LOCAL_SEARCH_INTERVAL = timedelta(minutes=10)
+# After the relay refuses (402/403): 10 min, 20, 40, then every hour. It only changes when remote use is turned on
+# for the hub, and the entry turns local by itself as soon as the hub is found.
+REMOTE_REFUSED_FIRST = timedelta(minutes=10)
+REMOTE_REFUSED_MAX = timedelta(hours=1)
+# ConfigEntryNotReady takes retry_after from Home Assistant 2026.12; before that setup retries follow Home
+# Assistant's own backoff (at most 10 min), and a retry before the wait is over does not ask the relay.
+RETRY_AFTER_HONOURED = "retry_after" in inspect.signature(ConfigEntryNotReady.__init__).parameters
 # the repair issues of the relay's refusals (api.CozifyHubRemoteRefused.reason)
 REMOTE_ISSUES = ("remote_not_allowed", "remote_refused")
 
@@ -52,7 +66,7 @@ async def async_find_local(hass: HomeAssistant, entry: ConfigEntry) -> tuple[str
         return None
     auth = CozifyHubAuth(async_get_clientsession(hass), entry.data.get(CONF_API_ENVIRONMENT, API_ENVIRONMENT_PRODUCTION),
                          hub_version=entry.data.get(CONF_HUB_VERSION))
-    found = (await auth.find_hubs(token)).get(hub_id)
+    found = (await auth.find_hubs(token, wanted={hub_id})).get(hub_id)
     _LOGGER.debug("Looking for the hub on the local network: %s", "found" if found else "not found")
     return found
 
@@ -66,7 +80,59 @@ def async_use_local(hass: HomeAssistant, entry: ConfigEntry, host: str, info: di
         **entry.data, CONF_CONNECTION_MODE: CONNECTION_MODE_LOCAL, CONF_HUB_HOST: host,
         **({CONF_HUB_VERSION: version} if version else {}),
     })
+    async_clear_refusal(hass, entry)
+
+
+@dataclass
+class Refusal:
+    """The relay's refusals in a row for one entry, and when it may be asked again."""
+
+    reason: str
+    count: int
+    not_before: datetime
+
+
+def _refusals(hass: HomeAssistant) -> dict[str, Refusal]:
+    return hass.data.setdefault(DOMAIN, {}).setdefault("hub_refusals", {})
+
+
+def refusal_wait(count: int) -> timedelta:
+    """The wait after the count-th refusal in a row (count from 1)."""
+    return min(REMOTE_REFUSED_FIRST * 2 ** min(max(count - 1, 0), 8), REMOTE_REFUSED_MAX)
+
+
+@callback
+def async_record_refusal(hass: HomeAssistant, entry: ConfigEntry, reason: str) -> timedelta:
+    """One more refusal: the repair issue, and the wait before the relay is asked again."""
+    previous = _refusals(hass).get(entry.entry_id)
+    count = (previous.count if previous else 0) + 1
+    wait = refusal_wait(count)
+    _refusals(hass)[entry.entry_id] = Refusal(reason, count, dt_util.utcnow() + wait)
+    async_raise_remote_issue(hass, entry, reason)
+    return wait
+
+
+@callback
+def async_refusal(hass: HomeAssistant, entry: ConfigEntry) -> Refusal | None:
+    """The refusal still waited out, if any."""
+    refusal = _refusals(hass).get(entry.entry_id)
+    return refusal if refusal is not None and dt_util.utcnow() < refusal.not_before else None
+
+
+@callback
+def async_clear_refusal(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """The hub answers (or is local, or gone): forget the refusals and their issues."""
+    _refusals(hass).pop(entry.entry_id, None)
     async_clear_remote_issues(hass, entry)
+
+
+def remote_not_ready(refusal: Refusal) -> ConfigEntryNotReady:
+    """Setup waits for the refusal's time; Home Assistant honours the delay where it can."""
+    left = max((refusal.not_before - dt_util.utcnow()).total_seconds(), 0)
+    message = f"The Cozify cloud refused remote use ({refusal.reason}); asking again in {round(left / 60)} min"
+    if RETRY_AFTER_HONOURED:
+        return ConfigEntryNotReady(message, retry_after=left)
+    return ConfigEntryNotReady(message)
 
 
 def _issue_id(reason: str, entry: ConfigEntry) -> str:

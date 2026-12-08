@@ -15,6 +15,7 @@ from .const import (
     API_ENVIRONMENT_PRODUCTION,
     CONF_API_ENVIRONMENT,
     CONF_CLOUD_TOKEN,
+    CONF_CLOUD_URL,
     CONF_CONNECTION_MODE,
     CONF_HUB_HOST,
     CONF_HUB_ID,
@@ -27,7 +28,17 @@ from .const import (
     MANUFACTURER,
     PLATFORMS,
 )
-from .connection import LOCAL_SEARCH_INTERVAL, async_clear_remote_issues, async_find_local, async_use_local
+from homeassistant.exceptions import ConfigEntryNotReady
+
+from .connection import (
+    LOCAL_SEARCH_INTERVAL,
+    RETRY_AFTER_HONOURED,
+    async_clear_refusal,
+    async_find_local,
+    async_refusal,
+    async_use_local,
+    remote_not_ready,
+)
 from .coordinator import CozifyHubCoordinator
 from ..common import release_device
 from ..takeover import async_take_over
@@ -47,6 +58,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: CozifyHubConfigEntry) ->
         # local first: a remote entry whose hub is now on this network starts local (every setup retry looks too)
         async_use_local(hass, entry, *found)
         connection_mode = CONNECTION_MODE_LOCAL
+    if connection_mode == CONNECTION_MODE_CLOUD and not RETRY_AFTER_HONOURED and (refusal := async_refusal(hass, entry)):
+        # before Home Assistant 2026.12 setup retries come every 10 min at most: the relay that refused is not asked
+        # again before its wait is over (from 2026.12 the retry itself waits, and a reload by the user asks at once)
+        raise remote_not_ready(refusal)
     api = CozifyHubApi(
         session=session,
         hub_token=entry.data[CONF_HUB_TOKEN],
@@ -55,6 +70,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: CozifyHubConfigEntry) ->
         cloud_token=entry.data.get(CONF_CLOUD_TOKEN) if connection_mode == CONNECTION_MODE_CLOUD else None,
         api_environment=entry.data.get(CONF_API_ENVIRONMENT, API_ENVIRONMENT_PRODUCTION),
         hub_version=entry.data.get(CONF_HUB_VERSION),
+        cloud_url=entry.data.get(CONF_CLOUD_URL),
     )
     coordinator = CozifyHubCoordinator(
         hass, api,
@@ -66,8 +82,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: CozifyHubConfigEntry) ->
         await api.refresh_version()  # the hub may have been updated since the last start
     except CozifyHubApiError as err:
         _LOGGER.debug("Reading the hub's version failed: %s", err)  # the first refresh reports an unreachable hub
-    await coordinator.async_config_entry_first_refresh()
-    async_clear_remote_issues(hass, entry)  # the hub answers: a refusal raised by an earlier setup is over
+    try:
+        await coordinator.async_config_entry_first_refresh()
+    except ConfigEntryNotReady as err:
+        if coordinator.remote_refused and (refusal := async_refusal(hass, entry)):
+            raise remote_not_ready(refusal) from err
+        raise
+    async_clear_refusal(hass, entry)  # the hub answers: a refusal raised by an earlier setup is over
     if api.hub_version and api.hub_version != entry.data.get(CONF_HUB_VERSION):
         hass.config_entries.async_update_entry(entry, data={**entry.data, CONF_HUB_VERSION: api.hub_version})
     entry.runtime_data = coordinator
@@ -212,10 +233,10 @@ def _remove_entities_no_longer_made(hass: HomeAssistant, entry: ConfigEntry, coo
 
 async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     """A removed hub leaves no relay issue behind (an entry waiting to set up is removed without unloading)."""
-    async_clear_remote_issues(hass, entry)
+    async_clear_refusal(hass, entry)
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: CozifyHubConfigEntry) -> bool:
-    """Unload a Cozify HUB. Its relay issues go too: the next setup raises them again if they still apply."""
-    async_clear_remote_issues(hass, entry)
+    """Unload a Cozify HUB. Its relay refusals are forgotten: the next setup (a reload) asks the relay at once."""
+    async_clear_refusal(hass, entry)
     return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)

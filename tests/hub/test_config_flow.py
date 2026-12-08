@@ -244,7 +244,7 @@ async def test_hubs_of_the_same_name_are_told_apart_by_their_id(hass, aioclient_
 
 async def test_the_only_new_hub_found_is_set_up_without_questions(hass, cloud, hub_api):
     cloud["get_lan_addresses"].return_value = [STRANGER_IP, HUB_IP]
-    cloud["get_hub_info_local"].side_effect = lambda address: (
+    cloud["get_hub_info_local"].side_effect = lambda address, **kw: (
         {"reachable": True, "hubId": STRANGER_ID} if address == STRANGER_IP
         else {"reachable": True, "hubId": HUB_ID, "name": "Cozify HUB", "version": HUB_VERSION})
     result = await _to_hub_ip(hass)

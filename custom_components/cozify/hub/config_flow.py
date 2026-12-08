@@ -29,6 +29,7 @@ from .const import (
     API_ENVIRONMENT_PRODUCTION,
     CONF_API_ENVIRONMENT,
     CONF_CLOUD_TOKEN,
+    CONF_CLOUD_URL,
     CONF_CONNECTION_MODE,
     CONF_EMAIL,
     CONF_HUB_HOST,
@@ -83,6 +84,7 @@ class HubFlow:
         self._found: dict[str, tuple[str, dict[str, Any]]] = {}  # hub id → (LAN address, its /hub answer)
         self._discovered_host: str | None = None  # the address of a hub found over mDNS
         self._remote_info: dict[str, Any] | None = None  # the chosen hub's /hub answer through the cloud relay
+        self._remote_cloud: str | None = None  # the cloud whose relay gave it
         self._hub_ip_error: str | None = None  # why the address is asked for, shown with the empty form
 
     def _auth(self) -> CozifyHubAuth:
@@ -243,7 +245,7 @@ class HubFlow:
 
     async def _discover(self, hub_ids: set[str]) -> None:
         """Find the LAN addresses of the given hubs: the cloud's candidates, each identified by its local /hub."""
-        for hub_id, found in (await self._auth().find_hubs(self._cloud_token or "")).items():
+        for hub_id, found in (await self._auth().find_hubs(self._cloud_token or "", wanted=hub_ids)).items():
             if hub_id in hub_ids and hub_id not in self._found:
                 self._found[hub_id] = found
 
@@ -263,7 +265,7 @@ class HubFlow:
         the address, saying why the relay cannot be used."""
         assert self._hub_id is not None
         try:
-            info = await self._auth().get_hub_info_remote(self._cloud_token or "", self._hub_keys[self._hub_id])
+            cloud, info = await self._auth().get_hub_info_remote(self._cloud_token or "", self._hub_keys[self._hub_id])
         except CozifyHubRemoteNotAllowed:
             self._hub_ip_error = "remote_not_allowed"
         except CozifyHubRemoteRefused:
@@ -274,7 +276,7 @@ class HubFlow:
             _LOGGER.debug("The cloud relay did not reach the hub: %s", err)
         else:
             if info.get("hubId") == self._hub_id:
-                self._remote_info = info
+                self._remote_info, self._remote_cloud = info, cloud
                 return await self.async_step_hub_remote()
             _LOGGER.debug("The cloud relay answered for another hub")
         return await self.async_step_hub_ip()
@@ -395,6 +397,7 @@ class HubFlow:
                 CONF_HUB_NAME: name,
                 CONF_HUB_HOST: host,
                 CONF_HUB_VERSION: version,
+                **({CONF_CLOUD_URL: self._remote_cloud} if mode == CONNECTION_MODE_CLOUD else {}),
             },
         )
 

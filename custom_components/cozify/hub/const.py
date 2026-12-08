@@ -37,6 +37,7 @@ CONF_HUB_NAME = "hub_name"
 CONF_HUB_HOST = "hub_host"
 CONF_HUB_PORT = "hub_port"  # 0.0.x only; removed by the migration to version 2
 CONF_EMAIL = "email"
+CONF_CLOUD_URL = "cloud_url"  # the cloud whose relay last answered for a remote hub
 CONF_HUB_VERSION = "hub_version"  # firmware version the hub last reported, e.g. 1.14.12.20
 
 # Platforms
