@@ -3,7 +3,7 @@
 
     HA_URL=https://ha.example.org HA_TOKEN=... python3 tools/fetch_cycles.py [folder] [--days N]
 
-Calls the action cozify_energy.export_cycles over the REST API, in parts, and writes
+Calls the action cozify.export_cycles over the REST API, in parts, and writes
 cycles-YYYY-MM-DD.csv, runs-YYYY-MM-DD.csv (one row per use) (and household-YYYY-MM-DD.json: the heating, the appliances the home
 has and the measured devices) to the folder (default: the current one). The token is a
 long-lived access token from your Home Assistant profile. It is read from the environment
@@ -17,7 +17,7 @@ import sys
 import urllib.request
 from pathlib import Path
 
-DOMAIN = "cozify_energy"
+DOMAIN = "cozify"
 LIMIT = 2000
 
 
