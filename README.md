@@ -52,7 +52,7 @@ cost of today and this month, and when electricity is cheap. A ready-made dashbo
 
 The lights, plugs, relays, thermostats, blinds, ventilation, valves, sensors and scenes of a Cozify HUB (ION, ZEN or
 DIN), controlled over the hub's local API. You sign in once with your Cozify account; after that Home Assistant talks
-to the hub directly on your network. Meters behind the hub show their power, energy and per-phase readings.
+to the hub directly on your network, where Home Assistant finds the hub by itself. Meters behind the hub show their power, energy and per-phase readings.
 
 A Cozify HAN that the hub also reads is one device: when it is set up as a Cozify HAN too, the hub leaves the readings
 to it. **[More about Cozify HUB →](docs/HUB.md)**
@@ -92,7 +92,7 @@ To try a release candidate before it is released, enable the **Pre-release** swi
 
 ### Step 2: Add the integration
 
-Go to **Settings → Devices & services**. A Cozify HAN on your network shows up under *Discovered*: click **Add** on it and confirm. Otherwise select **Add integration**, search for **Cozify** and choose what to add:
+Go to **Settings → Devices & services**. A Cozify HAN or a Cozify HUB on your network shows up under *Discovered*: click **Add** on it and confirm (a hub then asks for your Cozify account's sign-in). Otherwise select **Add integration**, search for **Cozify** and choose what to add:
 
 - **Cozify HAN**: a HAN, by its IP address.
 - **Cozify HUB**: a hub, through your Cozify account.

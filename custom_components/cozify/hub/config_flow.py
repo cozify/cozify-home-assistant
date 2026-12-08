@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Mapping
+from ipaddress import IPv4Address
 import logging
 from typing import Any
 
@@ -13,6 +14,7 @@ import voluptuous as vol
 from homeassistant.config_entries import SOURCE_IGNORE, SOURCE_REAUTH, ConfigFlowResult
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.selector import SelectOptionDict, SelectSelector, SelectSelectorConfig, SelectSelectorMode
+from homeassistant.helpers.service_info.zeroconf import ZeroconfServiceInfo
 
 from .api import CozifyHubAuth, CozifyHubAuthError, CozifyHubConnectionError, hub_key_claims
 from .const import (
@@ -50,7 +52,9 @@ class HubFlow:
 
     Before the entry is made, the hub's local ``GET /hub`` must answer with the chosen hub's id.
 
-    Zeroconf is not used: the hub's ``_cozify._tcp`` announcement carries no vendor or model to match it by.
+    Found over mDNS (``_cozify._tcp``), the hub is identified by its local ``GET /hub`` first, and steps 1–2 follow
+    with that hub and address chosen: steps 3–4 are skipped unless the address stops answering as the hub. A hub
+    set up already takes the announced address instead (discovery-update-info).
     Re-authentication runs steps 1–2 again and replaces the keys of the existing entry.
     """
 
@@ -63,6 +67,7 @@ class HubFlow:
         self._auth_client: CozifyHubAuth | None = None
         self._hub_id: str | None = None  # the hub chosen
         self._found: dict[str, tuple[str, dict[str, Any]]] = {}  # hub id → (LAN address, its /hub answer)
+        self._discovered_host: str | None = None  # the address of a hub found over mDNS
 
     def _auth(self) -> CozifyHubAuth:
         """One client for the whole flow, so every step talks to the cloud address that answered first."""
@@ -98,6 +103,32 @@ class HubFlow:
         name = (info or {}).get("name") or hub_key_claims(self._hub_keys.get(hub_id, "")).get("hub_name")
         return str(name) if name else DEFAULT_NAME
 
+    # ── found over mDNS ──
+
+    async def _async_hub_zeroconf(self, discovery_info: ZeroconfServiceInfo) -> ConfigFlowResult:
+        """A hub candidate announced over mDNS: identified by its own /hub, never by the TXT record alone."""
+        host = next((str(address) for address in discovery_info.ip_addresses
+                     if isinstance(address, IPv4Address) and not address.is_link_local), None)
+        if host is None:  # the local API is reached at http://<IPv4>:8893
+            return self.async_abort(reason="not_a_hub")
+        info = await CozifyHubAuth(async_get_clientsession(self.hass)).get_hub_info_local(host)
+        hub_id = info.get("hubId")
+        if not hub_id:
+            return self.async_abort(reason="not_a_hub")
+        await self.async_set_unique_id(hub_id)
+        # set up already (or ignored): follow a changed address instead of asking again
+        self._abort_if_unique_id_configured(updates={CONF_HUB_HOST: host})
+        self._hub_version = info.get("version") or None  # before the first _auth(): the version picks the cloud
+        self._hub_id = hub_id
+        self._found[hub_id] = (host, info)
+        self._discovered_host = host
+        self.context["title_placeholders"] = {"name": f"{DEFAULT_NAME} ({self._hub_name(hub_id, info)})"}
+        return await self.async_step_hub()
+
+    async def async_step_hub_discovery(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """Step 1 for a hub found over mDNS: the same e-mail step, saying which hub was found."""
+        return await self.async_step_hub(user_input)
+
     # ── 1–2: signing in ──
 
     async def async_step_hub(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
@@ -121,10 +152,13 @@ class HubFlow:
 
         reauth = self.source == SOURCE_REAUTH
         default = self._email or (self._get_reauth_entry().data.get(CONF_EMAIL, "") if reauth else "")
+        discovered = not reauth and self._discovered_host is not None and self._hub_id is not None
         return self.async_show_form(
-            step_id="reauth_confirm" if reauth else "hub",
+            step_id="reauth_confirm" if reauth else "hub_discovery" if discovered else "hub",
             data_schema=vol.Schema({vol.Required(CONF_EMAIL, default=default): str}),
             errors=errors,
+            description_placeholders={"hub_name": self._hub_name(self._hub_id, self._found[self._hub_id][1]),
+                                      "host": self._discovered_host} if discovered else None,
         )
 
     async def async_step_otp(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
@@ -171,6 +205,11 @@ class HubFlow:
     # ── 3–4: which hub, and where ──
 
     async def _after_sign_in(self) -> ConfigFlowResult:
+        if self._discovered_host is not None and self._hub_id is not None:
+            # found over mDNS: only that hub, if it is on the account; its address is checked again before the entry
+            if not await self._has_key_for(self._hub_id):
+                return self.async_abort(reason=self._not_on_account())
+            return await self._use_chosen()
         configured = self._configured_ids()
         new = [hub_id for hub_id in self._hub_keys if hub_id not in configured]
         if not new:
@@ -269,7 +308,8 @@ class HubFlow:
                 vol.Schema({vol.Required(CONF_HUB_IP): str}), {CONF_HUB_IP: hub_ip} if hub_ip else {}
             ),
             errors=errors,
-            description_placeholders={"hub_name": self._hub_name(self._hub_id) if self._hub_id else DEFAULT_NAME},
+            description_placeholders={"hub_name": self._hub_name(self._hub_id, self._found.get(self._hub_id, ("", {}))[1])
+                                       if self._hub_id else DEFAULT_NAME},
         )
 
     async def _create_verified(self, hub_id: str, host: str) -> ConfigFlowResult | None:

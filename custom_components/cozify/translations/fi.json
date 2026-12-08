@@ -48,6 +48,13 @@
           "email": "Sähköpostiosoite"
         }
       },
+      "hub_discovery": {
+        "title": "Cozify HUB löytyi",
+        "description": "Cozify HUB {hub_name} löytyi osoitteesta {host}. Anna sen Cozify-tilin sähköpostiosoite, jolle HUB kuuluu. Saat kirjautumiskoodin sähköpostiisi.\n\nCozify tukee tätä integraatiota mahdollisuuksien mukaan. Se on Cozifyn panos ekosysteemiin ja avoin yhteisön jatkokehitykselle.",
+        "data": {
+          "email": "Sähköpostiosoite"
+        }
+      },
       "otp": {
         "title": "Syötä kirjautumiskoodi",
         "description": "Kirjautumiskoodi on lähetetty osoitteeseen {email}. Syötä koodi alle.",
@@ -225,7 +232,8 @@
       "cloud_incomplete": "Cozify-pilvi ei listannut kaikkia tilin HUBeja. Yritä hetken päästä uudelleen.",
       "nothing_to_move": "Siirrettävää Cozify HAN- tai Cozify HUB -merkintää ei ole.",
       "hub_reconfigure": "Vaihda Cozify HUBin osoite lisäämällä HUB uudelleen: sen merkintä saa uuden osoitteen.",
-      "han_cannot_connect": "Cozify HAN löytyi, mutta siihen ei saatu yhteyttä."
+      "han_cannot_connect": "Cozify HAN löytyi, mutta siihen ei saatu yhteyttä.",
+      "not_a_hub": "Ilmoitetussa osoitteessa ei vastaa Cozify HUB."
     }
   },
   "options": {
