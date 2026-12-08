@@ -3,6 +3,8 @@ from datetime import timedelta
 from types import SimpleNamespace
 from unittest.mock import patch
 
+import logging
+
 import pytest
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
@@ -197,20 +199,26 @@ async def test_the_sensors_of_one_reading_become_one_sample(hass, clock):
     live.stop()
 
 
-async def test_a_reading_with_a_value_missing_is_skipped_not_fed_as_zero(hass, clock):
+async def test_a_reading_with_a_value_missing_is_skipped_not_fed_as_zero(hass, clock, caplog):
+    caplog.set_level(logging.INFO)
     meter = Meter(power=list(POWER), reactive=list(REACTIVE))
     live, got = _live(hass, meter)
     _set(hass, dict(zip(REACTIVE, (1, 2, 3))), unit="var")
     _set(hass, {POWER[0]: 100, POWER[1]: 100})
     hass.states.async_set(POWER[2], "unavailable")
     await hass.async_block_till_done()
-    assert got == [] and live.skipped == 1
+    assert got == [] and live.skipped == 1 and live.down is True
+    live.flush()
+    assert live.skipped == 2
+    assert [r.getMessage() for r in caplog.records if "house meter" in r.getMessage()] == [
+        "The house meter's power is not known; readings are skipped until it is back"]       # once
     clock.now += 2
     _set(hass, {POWER[2]: 100})
     hass.states.async_set(REACTIVE[0], "unknown")
     async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=1))
     await hass.async_block_till_done()
     assert got == [([100.0, 100.0, 100.0], None)]                   # without reactive power: q unknown
+    assert live.down is False and "The house meter's power is known again" in caplog.text
     live.stop()
 
 

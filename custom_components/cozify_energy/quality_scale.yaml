@@ -1,0 +1,95 @@
+# Home Assistant Integration Quality Scale, rule by rule (https://contributors.home-assistant.io/core/quality-scale/).
+# Custom integrations have no tier and hassfest does not read this file; tests/test_quality_scale.py does.
+# Target: one tier at a time. Bronze and Silver met; Gold next (see AGENTS.md).
+rules:
+  # Bronze
+  action-setup: done
+  appropriate-polling:
+    status: done
+    comment: Nothing is polled. Samples come from the meter's state changes, with a heartbeat for a meter that only reports changes.
+  brands: done
+  common-modules: done
+  config-flow: done
+  config-flow-test-coverage: done
+  dependency-transparency:
+    status: exempt
+    comment: No dependencies outside Home Assistant.
+  docs-actions: done
+  docs-conditions:
+    status: exempt
+    comment: The integration provides no conditions.
+  docs-high-level-description: done
+  docs-installation-instructions: done
+  docs-removal-instructions: done
+  docs-triggers:
+    status: exempt
+    comment: The integration provides no triggers (it fires events, documented in the README).
+  entity-event-setup: done
+  entity-unique-id: done
+  has-entity-name: done
+  runtime-data: done
+  test-before-configure:
+    status: done
+    comment: The setup checks that the meter's sensors exist and have power, energy and price units it can convert.
+  test-before-setup:
+    status: done
+    comment: The meter's entities are resolved first; when they are not there yet, setup raises ConfigEntryNotReady.
+  unique-config-entry:
+    status: done
+    comment: One entry per meter - the Cozify HAN entry, the Cozify HUB device, or the first power sensor.
+
+  # Silver
+  action-exceptions: done
+  config-entry-unloading: done
+  docs-configuration-parameters: done
+  docs-installation-parameters: done
+  entity-unavailable:
+    status: exempt
+    comment: The entities show what was learned, kept in the local database, and that stays true while the meter is down. The status sensor's meter attribute tells when readings are missing; nothing is fed then.
+  integration-owner: done
+  log-when-unavailable:
+    status: done
+    comment: Logged once when the meter's power goes missing and once when it is back.
+  parallel-updates: done
+  reauthentication-flow:
+    status: exempt
+    comment: Nothing is signed in to; the readings come from other integrations' entities.
+  test-coverage: done
+
+  # Gold
+  devices: done
+  diagnostics: todo
+  discovery:
+    status: exempt
+    comment: The meter is another integration's entities; there is nothing on the network to discover. Cozify HAN entries and Cozify HUB meters are offered in the setup menu.
+  discovery-update-info:
+    status: exempt
+    comment: Nothing is discovered.
+  docs-data-update: done
+  docs-examples: done
+  docs-known-limitations: todo
+  docs-supported-devices: done
+  docs-supported-functions: done
+  docs-troubleshooting: done
+  docs-use-cases: done
+  dynamic-devices: done
+  entity-category: todo
+  entity-device-class: todo
+  entity-disabled-by-default: todo
+  entity-translations: done
+  exception-translations: done
+  icon-translations: todo
+  reconfiguration-flow: done
+  repair-issues: done
+  stale-devices:
+    status: exempt
+    comment: One entry is one device.
+
+  # Platinum
+  async-dependency:
+    status: exempt
+    comment: No dependencies.
+  inject-websession:
+    status: exempt
+    comment: The integration makes no HTTP requests.
+  strict-typing: todo

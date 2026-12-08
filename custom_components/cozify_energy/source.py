@@ -199,6 +199,7 @@ class LiveSource:
         self.last = 0.0
         self.samples = 0
         self.skipped = 0
+        self.down = False       # the meter's readings are missing (logged once, and once when they are back)
 
     @callback
     def start(self) -> None:
@@ -252,7 +253,13 @@ class LiveSource:
         sample = self.read()
         if sample is None:
             self.skipped += 1
+            if not self.down:
+                self.down = True
+                _LOGGER.info("The house meter's power is not known; readings are skipped until it is back")
             return
+        if self.down:
+            self.down = False
+            _LOGGER.info("The house meter's power is known again")
         self.last = time.monotonic()
         self.samples += 1
         self.hass.async_create_task(self._feed(*sample), eager_start=False)
