@@ -3,6 +3,16 @@ blueprint:
   description: Lähettää ilmoituksen, jos mikä tahansa vaihe (L1, L2 tai L3) ylittää rajan.
   domain: automation
   input:
+    current_sensors:
+      name: Vaihevirrat
+      description: HAN-mittarin vaihevirtasensorit (L1, L2, L3). Useamman mittarin sensorit voi valita samaan.
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - integration: cozify
+              domain: sensor
+              device_class: current
     limit_value:
       name: Virta-raja (A)
       description: Ampeerimäärä, jonka ylityksestä ilmoitetaan kaikilla vaiheilla.
@@ -23,10 +33,7 @@ mode: restart
 
 trigger:
   - platform: numeric_state
-    entity_id: 
-      - sensor.cozify_han_current_l1
-      - sensor.cozify_han_current_l2
-      - sensor.cozify_han_current_l3
+    entity_id: !input current_sensors
     above: !input limit_value
 
 action:
