@@ -69,19 +69,22 @@ _VERSION_WORDS = {"v", "sw", "fw", "ver", "version", "firmware"}
 _VERSION_VALUE = re.compile(r"[vV]?\d+(?:\.\d+){1,3}(?:[-+.]?[A-Za-z][\w.]*)?")
 
 
-def _known(words, case: bool) -> re.Pattern | None:
+def _known(words, name: bool) -> re.Pattern | None:
+    """A host whole (not a part of a longer host name), whatever its case; a name as a whole word in its own case,
+    also after an underscore (Home Assistant names a coordinator cozify_<hub name>)."""
     words = sorted({w.strip() for w in words if isinstance(w, str) and w.strip()}, key=len, reverse=True)
     if not words:
         return None
-    return re.compile(r"(?<![\w.-])(?:" + "|".join(map(re.escape, words)) + r")(?![\w-]|\.\w)",
-                      0 if case else re.IGNORECASE)
+    if name:
+        return re.compile(r"(?<![^\W_])(?:" + "|".join(map(re.escape, words)) + r")(?![^\W_])")
+    return re.compile(r"(?<![\w.-])(?:" + "|".join(map(re.escape, words)) + r")(?![\w-]|\.\w)", re.IGNORECASE)
 
 
 def scrub(text: str, free: bool = False, hosts=(), names=()) -> str:
     """Mask what says who or where the user is. free: the text is a message, not data (addresses and host
     names are masked too). hosts, names: the configured hosts and the user's own names, masked first."""
-    for words, label, case in ((hosts, "<host>", False), (names, "<name>", True)):
-        pattern = _known(words, case)
+    for words, label, name in ((hosts, "<host>", False), (names, "<name>", True)):
+        pattern = _known(words, name)
         if pattern is not None:
             text = pattern.sub(label, text)
     for pattern, word in (*(_SCRUB_HOST + _SCRUB_TEXT if free else ()), *_SCRUB):
@@ -97,9 +100,10 @@ def _is_version(key, value: str) -> bool:
 
 
 def scrub_data(value, hosts=(), key=None):
-    """scrub() for every text in a structure, except a version under a version key (sw_version, v, ...)."""
+    """scrub() for every text in a structure, keys too, except a version under a version key (sw_version, v)."""
     if isinstance(value, dict):
-        return {k: scrub_data(v, hosts, k) for k, v in value.items()}
+        return {(scrub(k, free=True, hosts=hosts) if isinstance(k, str) else k): scrub_data(v, hosts, k)
+                for k, v in value.items()}
     if isinstance(value, (list, tuple, set)):
         return [scrub_data(v, hosts, key) for v in value]
     if isinstance(value, str):
@@ -118,7 +122,7 @@ def known_private(hass: HomeAssistant) -> tuple[set[str], set[str]]:
         for key in ("host", "hub_host"):
             if isinstance(entry.data.get(key), str):
                 hosts.add(entry.data[key])
-        names.add(entry.title)
+        names |= {entry.title, entry.data.get("hub_name")}
         for device in dr.async_entries_for_config_entry(dev_reg, entry.entry_id):
             names |= {device.name, device.name_by_user}
             areas.add(device.area_id)
