@@ -29,7 +29,7 @@ from custom_components.cozify.hub.coordinator import REMOTE_REFUSED_FIRST, REMOT
 
 from ..common import MockConfigEntry, async_fire_time_changed
 from .conftest import EMAIL, HUB_ID, HUB_IP, HUB_VERSION, HubHttp, entry_data
-from .test_config_flow import NEW, OLD, account, hub, hub_key
+from .test_config_flow import NEW, OLD, account, hub_key
 
 DOMAIN = "cozify"
 OTHER_ID = "00000000-0000-0000-0000-000000000002"
@@ -379,7 +379,7 @@ async def test_a_refusal_at_run_time_backs_off_and_clears(hass, cloud, hub_api):
     await coordinator.async_refresh()
     assert coordinator.update_interval == REMOTE_REFUSED_FIRST * 2
     assert _issue(hass, "remote_refused", entry) is not None and _issue(hass, "remote_not_allowed", entry) is None
-    for _ in range(5):
+    for _ in range(60):  # refused for days: the wait stays at its longest
         await coordinator.async_refresh()
     assert coordinator.update_interval == REMOTE_REFUSED_MAX
     hub_api["get_devices"].side_effect = None
@@ -402,3 +402,28 @@ async def test_turning_local_clears_the_relay_issue(hass, cloud, hub_api):
     assert entry.state is ConfigEntryState.LOADED and entry.data["connection_mode"] == "local"
     assert _issue(hass, "remote_not_allowed", entry) is None
     assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_a_refusal_at_start_clears_when_the_relay_answers_again(hass, cloud, hub_api):
+    """Refused at the first setup, answering at a later one while still remote: the issue goes."""
+    hub_api["get_devices"].side_effect = CozifyHubRemoteNotAllowed("402")
+    entry = _remote_entry()
+    await _setup(hass, entry)
+    assert _issue(hass, "remote_not_allowed", entry) is not None
+    hub_api["get_devices"].side_effect = None
+    await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert entry.state is ConfigEntryState.LOADED and entry.data["connection_mode"] == "cloud"
+    assert _issue(hass, "remote_not_allowed", entry) is None
+    assert hass.states.get(CONNECTION).state == "remote"
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_removing_a_waiting_entry_leaves_no_issue(hass, cloud, hub_api):
+    hub_api["get_devices"].side_effect = CozifyHubRemoteRefused("403")
+    entry = _remote_entry()
+    await _setup(hass, entry)
+    assert entry.state is ConfigEntryState.SETUP_RETRY and _issue(hass, "remote_refused", entry) is not None
+    await hass.config_entries.async_remove(entry.entry_id)
+    await hass.async_block_till_done()
+    assert _issue(hass, "remote_refused", entry) is None

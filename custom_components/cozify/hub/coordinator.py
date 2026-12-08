@@ -82,7 +82,7 @@ class CozifyHubCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         """The relay refused: a repair issue, and the next attempt later each time (see REMOTE_REFUSED_*)."""
         self.remote_refused = err.reason
         async_raise_remote_issue(self.hass, self._entry, err.reason)
-        self.update_interval = min(REMOTE_REFUSED_FIRST * 2 ** self._refusals, REMOTE_REFUSED_MAX)
+        self.update_interval = min(REMOTE_REFUSED_FIRST * 2 ** min(self._refusals, 8), REMOTE_REFUSED_MAX)
         self._refusals += 1
         return UpdateFailed(f"Cozify HUB through the cloud: {err}")
 

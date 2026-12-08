@@ -47,8 +47,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: CozifyHubConfigEntry) ->
         # local first: a remote entry whose hub is now on this network starts local (every setup retry looks too)
         async_use_local(hass, entry, *found)
         connection_mode = CONNECTION_MODE_LOCAL
-    if connection_mode == CONNECTION_MODE_LOCAL:
-        async_clear_remote_issues(hass, entry)
     api = CozifyHubApi(
         session=session,
         hub_token=entry.data[CONF_HUB_TOKEN],
@@ -69,6 +67,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: CozifyHubConfigEntry) ->
     except CozifyHubApiError as err:
         _LOGGER.debug("Reading the hub's version failed: %s", err)  # the first refresh reports an unreachable hub
     await coordinator.async_config_entry_first_refresh()
+    async_clear_remote_issues(hass, entry)  # the hub answers: a refusal raised by an earlier setup is over
     if api.hub_version and api.hub_version != entry.data.get(CONF_HUB_VERSION):
         hass.config_entries.async_update_entry(entry, data={**entry.data, CONF_HUB_VERSION: api.hub_version})
     entry.runtime_data = coordinator
@@ -209,6 +208,11 @@ def _remove_entities_no_longer_made(hass: HomeAssistant, entry: ConfigEntry, coo
         if hub_ids & {hub_identifier(d) for d in present}:
             _LOGGER.info("Removing %s: this release no longer provides it", entity.entity_id)
             ent_reg.async_remove(entity.entity_id)
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """A removed hub leaves no relay issue behind (an entry waiting to set up is removed without unloading)."""
+    async_clear_remote_issues(hass, entry)
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: CozifyHubConfigEntry) -> bool:
