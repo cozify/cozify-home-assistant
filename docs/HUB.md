@@ -85,7 +85,12 @@ A Cozify HUB has no options.
   through the cloud's relay, `https://<cloud>/ui/0.2/hub/remote/cc/<api version>/`, every 30 seconds. While it
   is, Home Assistant looks for the hub on the local network at every start, every 10 minutes (the cloud's LAN
   addresses, each asked who it is) and whenever the hub announces itself over mDNS; as soon as a local address
-  answers as the hub, the entry switches to the local connection and reloads.
+  answers as the hub, the entry switches to the local connection and reloads. Behind a shared public address the
+  cloud may list hundreds of addresses: they are asked 32 at a time, 2 seconds each at most, and a search stops when
+  the hub answers or after 12 seconds.
+- The relay goes to the Cozify cloud that answered for the hub when it was added, kept with the entry. When that
+  cloud answers that the hub is not connected to it (a hub moves to the newer cloud with its firmware), the other
+  cloud is tried and kept if it answers.
 - **A local hub that stops answering stays local.** Its entities become unavailable and Home Assistant tries again;
   it does not move to the cloud by itself, because a short break on the local network would otherwise move it to a
   slower, paid connection that may not be there. A changed address is taken from the hub's mDNS announcement, or
@@ -93,7 +98,9 @@ A Cozify HUB has no options.
   hub again from a network where it is not found.
 - If the Cozify cloud refuses remote use of the hub (remote use not available for the hub, or no rights to it / an
   inactive hub), a repair notice says so under Settings → Repairs, and Home Assistant asks again after 10 minutes,
-  then less often, up to once an hour; the notice goes away when the hub answers again or is found locally.
+  then 20 and 40, and then once an hour, also while the entry waits to be set up; the notice goes away when the hub
+  answers again or is found locally. Reloading the entry asks at once (on Home Assistant 2026.12 and later; before,
+  a waiting entry keeps its wait).
 - The hub's firmware version picks the API version (`1.14.12.20` → `1.14`) and the Cozify cloud the hub uses
   (`api.cozify.fi` before 1.14.15, `cloudapi.cozify.io` from 1.14.15). When the hub is updated, the integration
   notices, reads the new version and carries on.
