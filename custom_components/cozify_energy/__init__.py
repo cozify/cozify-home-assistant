@@ -51,7 +51,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: EnergyConfigEntry) -> bo
     entry.runtime_data = EnergyData(meter=meter, options=dict(entry.options))
     entry.async_on_unload(entry.add_update_listener(update_listener))
     # before anything opens the database or creates entities
-    await async_take_over(hass, entry)
+    if await async_take_over(hass, entry):
+        raise ConfigEntryNotReady(translation_domain=DOMAIN, translation_key="han_still_learning")
 
     from . import describe
     from .nilm.signatures import load_models

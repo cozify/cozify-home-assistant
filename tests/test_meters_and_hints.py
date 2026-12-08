@@ -534,3 +534,45 @@ def test_idle_indoor_units_are_found_too():
                          "sensor.plug_power": 0.030 + 0.004 * i})
     assert m.is_twin("sensor.a_current_power", "sensor.b_current_power")
     assert not m.is_twin("sensor.a_current_power", "sensor.plug_power")
+
+
+async def test_plugs_behind_a_cozify_hub_are_followed_and_the_hub_meter_is_not(hass, tmp_path):
+    """A Cozify HUB shows its metered plugs and relays as power sensors: they name the cycles like any plug.
+    The hub device that is the house meter is never a load."""
+    from homeassistant.helpers import device_registry as dr
+
+    hass.config.config_dir = str(tmp_path)
+    hub = MockConfigEntry(domain="cozify_hub", title="Cozify HUB")
+    hub.add_to_hass(hass)
+    devs, reg = dr.async_get(hass), er.async_get(hass)
+    W = {"unit_of_measurement": "W", "device_class": "power"}
+
+    def device(name, keys, manufacturer="Example"):
+        dev = devs.async_get_or_create(config_entry_id=hub.entry_id, identifiers={("cozify_hub", name)}, name=name,
+                                       manufacturer=manufacturer)
+        ids = {}
+        for key in keys:
+            dc = "energy" if key == "total_power" else "power"
+            e = reg.async_get_or_create("sensor", "cozify_hub", f"{dev.id}_{key}", config_entry=hub,
+                                        device_id=dev.id, original_device_class=dc,
+                                        capabilities={"state_class": "total_increasing" if dc == "energy"
+                                                      else "measurement"},
+                                        suggested_object_id=f"{name.lower().replace(' ', '_')}_{key}")
+            hass.states.async_set(e.entity_id, "0", W if dc == "power" else {"unit_of_measurement": "kWh"})
+            ids[key] = e.entity_id
+        return dev, ids
+
+    meter_dev, meter = device("House meter", ("active_power", "total_power"), manufacturer="Cozify")
+    _plug, plug = device("Coffee maker", ("power", "total_power"))
+    _relay, relay = device("Floor heating", ("active_power",))
+    entry = MockConfigEntry(domain=DOMAIN, data={"source": "cozify_hub", "meter_device": meter_dev.id},
+                            entry_id="hub_meter")
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    rt = entry.runtime_data.nilm
+    assert rt.meter.power == [meter["active_power"]] and rt.engine.library.blind is True     # one total
+    followed = set(rt.meters.meters)
+    assert plug["power"] in followed and relay["active_power"] in followed
+    assert meter["active_power"] not in followed
+    assert rt._counters.get(plug["power"]) == plug["total_power"]                     # its own energy counter

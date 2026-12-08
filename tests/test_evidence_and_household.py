@@ -347,3 +347,10 @@ async def test_household_without_big_appliances_skips_the_models(hass, mock_mete
     assert done["type"] is FlowResultType.CREATE_ENTRY
     await hass.async_block_till_done()
     assert entry.options[household.HAVE] == [] and entry.options[household.MODELS] == {}
+
+
+def test_without_the_seed_file_no_appliance_kinds_are_known(tmp_path):
+    from unittest.mock import patch
+
+    with patch("custom_components.cozify_energy.nilm.signatures.LIB_DIR", tmp_path):
+        assert household._seed_kinds() == {}

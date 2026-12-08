@@ -8,7 +8,8 @@ everything to a Cozify Energy entry that reads the same HAN:
 2. the learning database moves to this entry's name (at the entry's first setup, before anything opens it);
 3. every learning entity moves to this integration with the same entity id, so its history stays.
 
-The entities must not be loaded while they move; Cozify HAN 1.2.0 never loads them. Each step can run
+The entities must not be loaded while they move; Cozify HAN 1.2.0 never loads them. While Cozify HAN
+still has one loaded, the entry waits (ConfigEntryNotReady) instead of making a second one. Each step can run
 again: a database already moved and entities already moved are left alone, so an interrupted take-over
 finishes at the next start.
 """
@@ -102,11 +103,14 @@ def move_db(sources: list[str], target: str) -> str | None:
     return None
 
 
-async def async_take_over(hass: HomeAssistant, entry) -> None:
-    """Finish taking over a Cozify HAN's learning: the database and the entities (idempotent)."""
+async def async_take_over(hass: HomeAssistant, entry) -> int:
+    """Finish taking over a Cozify HAN's learning: the database and the entities (idempotent).
+
+    Returns how many entities Cozify HAN still has loaded. Until it lets them go the entry must not set
+    up its own, which would be new entities beside them, with the history left behind."""
     han_id = entry.data.get(TAKEOVER)
     if not han_id:
-        return
+        return 0
     from .nilm_runtime import db_path
 
     moved_db = await hass.async_add_executor_job(
@@ -132,3 +136,4 @@ async def async_take_over(hass: HomeAssistant, entry) -> None:
     if not left:
         data = {k: v for k, v in entry.data.items() if k != TAKEOVER}
         hass.config_entries.async_update_entry(entry, data=data)
+    return left

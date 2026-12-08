@@ -27,7 +27,7 @@
       },
       "hub": {
         "title": "Meter behind a Cozify HUB",
-        "description": "Pick the meter. Until the hub shows the power of each phase, its total power is used: appliances are then recognised by their power alone.",
+        "description": "Pick the meter. The power of each phase is used when the hub shows it; otherwise the total power, and appliances are then recognised by their power alone.",
         "data": {
           "meter_device": "Meter",
           "price": "Electricity price per kWh (optional)"
@@ -332,6 +332,9 @@
     },
     "meter_missing": {
       "message": "The meter's sensors are not in Home Assistant yet."
+    },
+    "han_still_learning": {
+      "message": "Cozify HAN still runs the appliance learning; Cozify Energy takes it over once Cozify HAN 1.2.0 or later has been restarted."
     }
   },
   "issues": {

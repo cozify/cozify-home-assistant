@@ -27,7 +27,7 @@
       },
       "hub": {
         "title": "Mätare bakom en Cozify HUB",
-        "description": "Välj mätaren. Tills hubben visar effekten per fas används dess totala effekt: apparaterna känns då igen enbart på effekten.",
+        "description": "Välj mätaren. Effekten per fas används när hubben visar den; annars den totala effekten, och apparaterna känns då igen enbart på effekten.",
         "data": {
           "meter_device": "Mätare",
           "price": "Elpris per kWh (frivilligt)"
@@ -332,6 +332,9 @@
     },
     "meter_missing": {
       "message": "Mätarens sensorer finns inte i Home Assistant ännu."
+    },
+    "han_still_learning": {
+      "message": "Cozify HAN kör fortfarande apparatinlärningen; Cozify Energy tar över den när Cozify HAN 1.2.0 eller senare har startats om."
     }
   },
   "issues": {

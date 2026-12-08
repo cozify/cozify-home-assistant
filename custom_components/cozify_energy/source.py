@@ -34,9 +34,9 @@ HAN_KEYS = {
     POWER: ["pi_1", "pi_2", "pi_3"], EXPORT: ["pe_1", "pe_2", "pe_3"], REACTIVE: ["r_1", "r_2", "r_3"],
     TOTAL_POWER: "pi_0", ENERGY: "ic", PRICE: "price_total_main",
 }
-# Unique id suffixes of a Cozify HUB device's sensors ({device_id}_<key>). The per-phase keys are not
-# shown by the hub integration yet; they are used as soon as it does.
-HUB_PHASE_KEYS = ["active_power_l1", "active_power_l2", "active_power_l3"]
+# Unique id suffixes of a Cozify HUB device's sensors ({device_id}_<key>): power per phase (a HAN reader
+# or a three-phase meter behind the hub), else one total
+HUB_PHASE_KEYS = ["phase_power_1", "phase_power_2", "phase_power_3"]
 HUB_POWER_KEYS = ("active_power", "power")
 HUB_ENERGY_KEY = "total_power"
 
@@ -116,16 +116,22 @@ def _han(hass: HomeAssistant, entry_id: str) -> Meter | None:
     return meter
 
 
+# "_active_power" and "_total_power" also end in "_power": the longest key that fits wins
+HUB_KEYS = sorted((*HUB_PHASE_KEYS, *HUB_POWER_KEYS, HUB_ENERGY_KEY), key=len, reverse=True)
+
+
+def hub_key(entry: er.RegistryEntry) -> str | None:
+    """The key of a Cozify HUB sensor that the meter uses, None for anything else."""
+    if entry.platform != HUB_DOMAIN or entry.domain != "sensor" or not entry.unique_id:
+        return None
+    return next((k for k in HUB_KEYS if entry.unique_id.endswith(f"_{k}")), None)
+
+
 def hub_entities(hass: HomeAssistant, device_id: str) -> dict[str, str]:
     """A Cozify HUB device's sensors by their key."""
-    # "_active_power" also ends in "_power": the longest key that fits wins
-    keys = sorted((*HUB_PHASE_KEYS, *HUB_POWER_KEYS, HUB_ENERGY_KEY), key=len, reverse=True)
     out: dict[str, str] = {}
     for e in er.async_entries_for_device(er.async_get(hass), device_id):
-        if e.platform != HUB_DOMAIN or e.domain != "sensor" or not e.unique_id:
-            continue
-        key = next((k for k in keys if e.unique_id.endswith(f"_{k}")), None)
-        if key is not None:
+        if (key := hub_key(e)) is not None:
             out.setdefault(key, e.entity_id)
     return out
 
@@ -173,9 +179,7 @@ def hub_meters(hass: HomeAssistant) -> dict[str, str]:
     reg, devs = er.async_get(hass), dr.async_get(hass)
     out: dict[str, str] = {}
     for e in reg.entities.values():
-        if e.platform != HUB_DOMAIN or e.domain != "sensor" or not e.device_id or e.disabled_by:
-            continue
-        if not any((e.unique_id or "").endswith(f"_{k}") for k in (*HUB_POWER_KEYS, *HUB_PHASE_KEYS)):
+        if not e.device_id or e.disabled_by or hub_key(e) in (None, HUB_ENERGY_KEY):
             continue
         dev = devs.async_get(e.device_id)
         out[e.device_id] = (dev.name_by_user or dev.name) if dev else e.device_id

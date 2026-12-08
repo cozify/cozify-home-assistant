@@ -27,7 +27,7 @@
       },
       "hub": {
         "title": "Cozify HUBin takana oleva mittari",
-        "description": "Valitse mittari. Kunnes hubi näyttää kunkin vaiheen tehon, käytetään sen kokonaistehoa: laitteet tunnistetaan silloin pelkän tehon perusteella.",
+        "description": "Valitse mittari. Kunkin vaiheen tehoa käytetään, kun hubi näyttää sen; muuten kokonaistehoa, ja laitteet tunnistetaan silloin pelkän tehon perusteella.",
         "data": {
           "meter_device": "Mittari",
           "price": "Sähkön hinta kilowattitunnilta (valinnainen)"
@@ -332,6 +332,9 @@
     },
     "meter_missing": {
       "message": "Mittarin anturit eivät ole vielä Home Assistantissa."
+    },
+    "han_still_learning": {
+      "message": "Cozify HAN oppii laitteita vielä itse; Cozify Energy ottaa oppimisen hoitaakseen, kun Cozify HAN 1.2.0 tai uudempi on käynnistetty uudelleen."
     }
   },
   "issues": {

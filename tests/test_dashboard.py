@@ -259,3 +259,21 @@ def test_names_and_errors_are_escaped_in_button_card_html():
         assert needle in js, needle
     assert "tile.name = `[[[ return ${ESC_JS}(" in js
     assert not re.search(r"line\([^;]*, d\.name \+", js)
+
+
+async def test_the_appliances_found_are_listed_and_the_lost_ones_left_out(hass, mock_meter, tmp_path):
+    from homeassistant.helpers import entity_registry as er
+
+    from custom_components.cozify_energy.dashboard import meters
+
+    mock_meter()
+    entry = await _setup(hass, {}, tmp_path)
+    reg = er.async_get(hass)
+    found = reg.async_get_or_create("binary_sensor", DOMAIN, "nilm_entry_appliance_sauna", config_entry=entry)
+    lost = reg.async_get_or_create("binary_sensor", DOMAIN, "nilm_entry_appliance_kettle", config_entry=entry)
+    reg.async_get_or_create("binary_sensor", DOMAIN, "nilm_entry_appliance_oven", config_entry=entry,
+                            disabled_by=er.RegistryEntryDisabler.USER)
+    reg.async_get_or_create("sensor", DOMAIN, "elsewhere_nilm_status", config_entry=entry)
+    hass.states.async_set(found.entity_id, "off")
+    hass.states.async_set(lost.entity_id, "unavailable")
+    assert meters(hass)[0]["appliances"] == [found.entity_id]
