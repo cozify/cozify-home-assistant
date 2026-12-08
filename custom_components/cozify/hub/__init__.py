@@ -1,12 +1,14 @@
 """A Cozify HUB entry (kind "hub"): an ION, ZEN or DIN hub on the local network and the devices behind it."""
 from __future__ import annotations
 
+from datetime import datetime
 import logging
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.event import async_track_time_interval
 
 from .api import CozifyHubApi, CozifyHubApiError
 from .const import (
@@ -25,6 +27,7 @@ from .const import (
     MANUFACTURER,
     PLATFORMS,
 )
+from .connection import LOCAL_SEARCH_INTERVAL, async_clear_remote_issues, async_find_local, async_use_local
 from .coordinator import CozifyHubCoordinator
 from ..common import release_device
 from ..takeover import async_take_over
@@ -40,6 +43,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: CozifyHubConfigEntry) ->
     await async_take_over(hass, entry)
     session = async_get_clientsession(hass)
     connection_mode = entry.data.get(CONF_CONNECTION_MODE, CONNECTION_MODE_LOCAL)
+    if connection_mode == CONNECTION_MODE_CLOUD and (found := await async_find_local(hass, entry)):
+        # local first: a remote entry whose hub is now on this network starts local (every setup retry looks too)
+        async_use_local(hass, entry, *found)
+        connection_mode = CONNECTION_MODE_LOCAL
+    if connection_mode == CONNECTION_MODE_LOCAL:
+        async_clear_remote_issues(hass, entry)
     api = CozifyHubApi(
         session=session,
         hub_token=entry.data[CONF_HUB_TOKEN],
@@ -73,7 +82,27 @@ async def async_setup_entry(hass: HomeAssistant, entry: CozifyHubConfigEntry) ->
     changed = _han_change_listener(hass, entry, coordinator)
     entry.async_on_unload(hass.bus.async_listen(dr.EVENT_DEVICE_REGISTRY_UPDATED, changed))
     changed(None)  # a change while the platforms were set up, before the listener
+    if connection_mode == CONNECTION_MODE_CLOUD:
+        _search_local_periodically(hass, entry)
     return True
+
+
+@callback
+def _search_local_periodically(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """While remote, look for the hub on the local network every LOCAL_SEARCH_INTERVAL; found, turn local."""
+    switching = False
+
+    async def search(now: datetime) -> None:
+        nonlocal switching
+        if switching:
+            return
+        if found := await async_find_local(hass, entry):
+            switching = True
+            async_use_local(hass, entry, *found)
+            hass.config_entries.async_schedule_reload(entry.entry_id)
+
+    entry.async_on_unload(async_track_time_interval(
+        hass, search, LOCAL_SEARCH_INTERVAL, name="Cozify HUB local search", cancel_on_shutdown=True))
 
 
 @callback
@@ -183,5 +212,6 @@ def _remove_entities_no_longer_made(hass: HomeAssistant, entry: ConfigEntry, coo
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: CozifyHubConfigEntry) -> bool:
-    """Unload a Cozify HUB."""
+    """Unload a Cozify HUB. Its relay issues go too: the next setup raises them again if they still apply."""
+    async_clear_remote_issues(hass, entry)
     return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)

@@ -69,6 +69,14 @@
           "hub_ip": "HUB:ens IP-adress (t.ex. 192.0.2.75)"
         }
       },
+      "hub_remote": {
+        "title": "HUB:en hittades inte i det här nätverket",
+        "description": "{hub_name} svarade inte i nätverket där Home Assistant finns, men Cozify-molnet når den. Använd fjärranslutningen via Cozify-molnet, eller ange HUB:ens lokala IP-adress.",
+        "menu_options": {
+          "hub_remote_use": "Fjärranslutning via Cozify-molnet (en betalfunktion i HUB:en; långsammare; byter automatiskt till lokal så snart HUB:en hittas i nätverket)",
+          "hub_ip": "Ange HUB:ens IP-adress"
+        }
+      },
       "reauth_confirm": {
         "title": "Logga in på Cozify igen",
         "description": "HUB:en avvisade den sparade nyckeln. Ange e-postadressen till ditt Cozify-konto för att få en ny inloggningskod.",
@@ -78,7 +86,7 @@
       },
       "pick_hub": {
         "title": "Välj HUB",
-        "description": "Dessa HUB:ar på ditt Cozify-konto är inte konfigurerade ännu. Adressen som visas är där HUB:en hittades i ditt nätverk; för en HUB utan adress frågas den härnäst.",
+        "description": "Dessa HUB:ar på ditt Cozify-konto är inte konfigurerade ännu. Adressen som visas är där HUB:en hittades i ditt nätverk; för en HUB utan adress frågas härnäst om fjärranslutning via Cozify-molnet eller om adressen.",
         "data": {
           "hub_id": "HUB",
           "hub_ip": "Eller HUB:ens IP-adress"
@@ -213,6 +221,9 @@
       "hub_not_found": "Ingenting svarar på den här adressen. Kontrollera IP-adressen och att HUB:en finns i samma nätverk som Home Assistant.",
       "not_a_hub": "Något svarar på den här adressen, men det är inte en Cozify HUB.",
       "wrong_hub": "En annan HUB svarar på den här adressen. Ange adressen till den HUB du valde.",
+      "remote_not_allowed": "HUB:en hittades inte i det här nätverket, och fjärranvändning via Cozify-molnet är inte tillgänglig för den här HUB:en (en betalfunktion). Ange HUB:ens lokala IP-adress.",
+      "remote_refused": "HUB:en hittades inte i det här nätverket, och Cozify-molnet nekade fjärranvändning av den (inga rättigheter till HUB:en, eller HUB:en är inaktiv). Ange HUB:ens lokala IP-adress.",
+      "hub_offline": "HUB:en hittades inte i det här nätverket, och den är inte heller ansluten till Cozify-molnet (offline). Kontrollera att HUB:en är på, eller ange dess lokala IP-adress.",
       "cloud_incomplete": "Cozify-molnet listade inte alla kontots HUB:ar. Försök igen om en stund.",
       "no_choice": "Välj en HUB eller ange en IP-adress.",
       "no_identity": "Enheten svarade men berättade inte vilken Cozify HAN den är.",
@@ -446,6 +457,14 @@
           "winter_day": "Vinterdag",
           "other_time": "Övrig tid"
         }
+      },
+      "connection": {
+        "name": "Anslutning",
+        "state": {
+          "local": "Lokal",
+          "remote": "Fjärr (Cozify-molnet)",
+          "offline": "Offline"
+        }
       }
     },
     "select": {
@@ -578,6 +597,14 @@
     "same_appliance": {
       "title": "Är {device} samma som {appliance}?",
       "description": "Den mätta enheten {device} slår till och från samtidigt och med samma effekt som {appliance}. Om det är en plugg framför den apparaten: öppna apparatsidan i Cozify Energy-dashboarden, välj {device}, skriv {appliance} som nytt namn och tryck Byt namn. De två blir en, exakt mätt. Är det olika saker kan du ignorera detta."
+    },
+    "remote_not_allowed": {
+      "title": "Fjärranvändning är inte tillgänglig för {hub_name}",
+      "description": "{hub_name} är konfigurerad att nås på distans via Cozify-molnet, men fjärranvändning är inte tillgänglig för den här HUB:en (en betalfunktion i HUB:en). Home Assistant försöker igen mer sällan och byter själv till den lokala anslutningen så snart HUB:en hittas i nätverket. Slå på fjärranvändning för HUB:en, eller anslut den till samma nätverk som Home Assistant."
+    },
+    "remote_refused": {
+      "title": "Cozify-molnet nekade fjärranvändning av {hub_name}",
+      "description": "{hub_name} är konfigurerad att nås på distans via Cozify-molnet, men molnet nekade: kontot har inga rättigheter till HUB:en, eller HUB:en är inaktiv. Home Assistant försöker igen mer sällan och byter själv till den lokala anslutningen så snart HUB:en hittas i nätverket."
     }
   },
   "selector": {

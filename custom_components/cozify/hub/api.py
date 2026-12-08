@@ -28,6 +28,10 @@ _LOGGER = logging.getLogger(__name__)
 
 TIMEOUT = aiohttp.ClientTimeout(total=15)
 LOCAL_INFO_TIMEOUT = aiohttp.ClientTimeout(total=5)
+# The cloud relay waits for the hub itself: an offline hub is answered with 408 only after 30–45 s. Waiting longer
+# than this only holds a poll or an action up; a relay that has not answered by then is treated as not answering.
+LOCAL_REQUEST_TIMEOUT_S = 15
+RELAY_TIMEOUT_S = 30
 
 
 def _version_parts(version: str | None) -> tuple[int, ...] | None:
@@ -90,6 +94,46 @@ class CozifyHubConnectionError(CozifyHubApiError):
     """Connection error."""
 
 
+class CozifyHubOffline(CozifyHubConnectionError):
+    """The cloud relay answered that the hub is not connected to it (400 "is not presently connected", 408)."""
+
+
+class CozifyHubRemoteRefused(CozifyHubApiError):
+    """The cloud relay refused to reach the hub: no role on it, or the hub is inactive (403).
+
+    Not a connection error: asking again does not help until something changes on the account.
+    """
+
+    reason = "remote_refused"
+
+
+class CozifyHubRemoteNotAllowed(CozifyHubRemoteRefused):
+    """The hub lacks the remote use feature (REMOTE_USAGE, a paid feature): the relay answers 402."""
+
+    reason = "remote_not_allowed"
+
+
+async def _raise_for_relay(resp: aiohttp.ClientResponse) -> None:
+    """The cloud relay's refusals as their own errors; the same codes on the classic cloud and on One.
+
+    401 is the cloud token (sign in again), 402 a hub without remote use, 403 no role or an inactive hub, 400 with
+    "not presently connected" and 408 a hub that is not connected to this cloud.
+    """
+    if resp.status == 401:
+        raise CozifyHubAuthError("The Cozify cloud refused the sign-in (401)")
+    if resp.status == 402:
+        raise CozifyHubRemoteNotAllowed("Remote use is not available for this hub (402)")
+    if resp.status == 403:
+        raise CozifyHubRemoteRefused("The Cozify cloud refused remote use of this hub (403)")
+    if resp.status == 408:
+        raise CozifyHubOffline("Hub not connected to the Cozify cloud (408)")
+    if resp.status == 400:
+        text = await resp.text()
+        if "not presently connected" in text:
+            raise CozifyHubOffline("Hub not connected to the Cozify cloud (400)")
+        raise CozifyHubConnectionError("The Cozify cloud relay answered 400")
+
+
 class _ApiVersionGone(Exception):
     """The hub answered 410: its firmware no longer serves the API prefix used."""
 
@@ -117,6 +161,14 @@ class CozifyHubApi:
         self.hub_info: dict[str, Any] = {}  # the hub's last description (GET /hub): hubId, name, version, ...
         self._cloud_base_url = cloud_urls(hub_version, api_environment)[0]
         self._api_version = api_version(hub_version)
+
+    @property
+    def connection_mode(self) -> str:
+        return self._connection_mode
+
+    @property
+    def _timeout_s(self) -> int:
+        return LOCAL_REQUEST_TIMEOUT_S if self._connection_mode == CONNECTION_MODE_LOCAL else RELAY_TIMEOUT_S
 
     def _set_hub_version(self, hub_version: str | None) -> None:
         self.hub_version = hub_version
@@ -147,8 +199,10 @@ class CozifyHubApi:
             url = f"{self._cloud_base_url}/hub/remote/hub"
             kwargs = {"headers": self._headers, "ssl": True}
         try:
-            async with asyncio.timeout(15):
+            async with asyncio.timeout(self._timeout_s):
                 async with self._session.get(url, **kwargs) as resp:
+                    if self._connection_mode != CONNECTION_MODE_LOCAL:
+                        await _raise_for_relay(resp)
                     resp.raise_for_status()
                     return await resp.json(content_type=None)
         except TimeoutError as err:
@@ -185,9 +239,11 @@ class CozifyHubApi:
         if self._connection_mode != CONNECTION_MODE_LOCAL:
             kwargs["ssl"] = True
         try:
-            async with asyncio.timeout(15):
+            async with asyncio.timeout(self._timeout_s):
                 async with self._session.request(method, url, **kwargs) as resp:
                     _LOGGER.debug("%s %s: %s", method, endpoint, resp.status)
+                    if self._connection_mode != CONNECTION_MODE_LOCAL:
+                        await _raise_for_relay(resp)
                     if resp.status in (401, 403):
                         raise CozifyHubAuthError(f"The hub refused the key ({resp.status})")
                     if resp.status == 408:
@@ -402,17 +458,75 @@ class CozifyHubAuth:
                 async with self._session.get(f"{base}/hub/lan_ip", headers={"Authorization": cloud_token},
                                              timeout=TIMEOUT) as resp:
                     if resp.status >= 400:
-                        _LOGGER.debug("LAN addresses from %s: %s", base, resp.status)
+                        # One answers 401 here with a user's token: no candidates from it
+                        _LOGGER.debug("LAN addresses from %s: none (%s)", base, resp.status)
                         continue
                     answer = await resp.json(content_type=None)
             except (TimeoutError, aiohttp.ClientError, ValueError) as err:
-                _LOGGER.debug("LAN addresses from %s: %s", base, err)
+                _LOGGER.debug("LAN addresses from %s: none (%s)", base, type(err).__name__)
                 continue
-            for value in answer if isinstance(answer, list) else []:
-                address = _ipv4(value)
-                if address and address not in found:
-                    found.append(address)
+            addresses = [a for a in (_ipv4(v) for v in (answer if isinstance(answer, list) else [])) if a]
+            _LOGGER.debug("LAN addresses from %s: %d candidate(s)", base, len(addresses))
+            found.extend(a for a in addresses if a not in found)
         return found
+
+    async def find_hubs(self, cloud_token: str) -> dict[str, tuple[str, dict[str, Any]]]:
+        """The hubs answering at the cloud's candidate LAN addresses: hub id → (address, its local /hub answer).
+
+        Every candidate is asked who it is; the first address that answers for a hub is kept.
+        """
+        addresses = await self.get_lan_addresses(cloud_token)
+        answers = await asyncio.gather(*(self.get_hub_info_local(address) for address in addresses))
+        found: dict[str, tuple[str, dict[str, Any]]] = {}
+        for address, info in zip(addresses, answers):
+            hub_id = info.get("hubId")
+            if hub_id:
+                _LOGGER.debug("Candidate %s: hub %s", address, hub_id)
+                found.setdefault(hub_id, (address, info))
+            else:
+                _LOGGER.debug("Candidate %s: not a hub (%s)", address,
+                              "something else answers" if info.get("reachable") else "no answer")
+        return found
+
+    async def get_hub_info_remote(self, cloud_token: str, hub_key: str) -> dict[str, Any]:
+        """The hub's own description through the cloud relay (``GET …/hub/remote/hub``), asking every cloud address
+        at once: a hub is connected to one of them. Returns the first answer that names a hub.
+
+        When none does, raises the most telling refusal: no remote use (402) before no role or an inactive hub (403),
+        before a hub not connected (400/408), before a cloud that does not answer.
+        """
+        headers = {"Authorization": cloud_token, "X-Hub-Key": hub_key, "Accept": "application/json"}
+
+        async def ask(base: str) -> dict[str, Any]:
+            try:
+                async with asyncio.timeout(RELAY_TIMEOUT_S):
+                    async with self._session.get(f"{base}/hub/remote/hub", headers=headers) as resp:
+                        await _raise_for_relay(resp)
+                        resp.raise_for_status()
+                        info = await resp.json(content_type=None)
+            except TimeoutError as err:
+                raise CozifyHubOffline("Timeout through the Cozify cloud relay") from err
+            except aiohttp.ClientError as err:
+                raise CozifyHubConnectionError(f"Cozify cloud relay: {type(err).__name__}") from err
+            except ValueError as err:
+                raise CozifyHubConnectionError("The Cozify cloud relay answered something unreadable") from err
+            if not isinstance(info, dict) or not isinstance(info.get("hubId"), str):
+                raise CozifyHubConnectionError("The Cozify cloud relay did not answer as a hub")
+            return info
+
+        answers = await asyncio.gather(*(ask(base) for base in self._urls), return_exceptions=True)
+        for base, answer in zip(self._urls, answers):
+            if isinstance(answer, dict):
+                _LOGGER.debug("Relay through %s: hub %s", base, answer["hubId"])
+                return answer
+            _LOGGER.debug("Relay through %s: %s", base, answer)
+        errors = [a for a in answers if isinstance(a, BaseException)]
+        for kind in (CozifyHubRemoteNotAllowed, CozifyHubRemoteRefused, CozifyHubAuthError, CozifyHubOffline):
+            if refusal := next((e for e in errors if isinstance(e, kind)), None):
+                raise refusal
+        if refusal := next((e for e in errors if isinstance(e, CozifyHubApiError)), None):
+            raise refusal
+        raise errors[0] if errors else CozifyHubConnectionError("No Cozify cloud address answered")
 
     async def get_hub_info_local(self, hub_host: str) -> dict[str, Any]:
         """The hub's own description from its local /hub endpoint (no key needed)."""

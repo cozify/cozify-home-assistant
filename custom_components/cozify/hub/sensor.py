@@ -12,10 +12,14 @@ from homeassistant.const import (
     UnitOfVolume,
 )
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
+from .const import CONF_HUB_ID, CONNECTION_MODE_LOCAL, DOMAIN
 from .coordinator import CozifyHubCoordinator
 from .entity import CozifyHubEntity
+from .han_link import hub_identifier
 
 PARALLEL_UPDATES = 0  # read from the coordinator
 
@@ -60,7 +64,46 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry,
             if device.get(key) is not None and not (linked and cat is not EntityCategory.DIAGNOSTIC):
                 entities.append(CozifyHubSensor(
                     coordinator, device_id, key, name_suffix, dc, unit, sc, cat))
+    if hub_id := entry.data.get(CONF_HUB_ID) or entry.unique_id:
+        entities.append(CozifyHubConnectionSensor(coordinator, hub_id))
     async_add_entities(entities)
+
+
+CONNECTION_LOCAL = "local"
+CONNECTION_REMOTE = "remote"
+CONNECTION_OFFLINE = "offline"
+
+
+class CozifyHubConnectionSensor(CoordinatorEntity[CozifyHubCoordinator], SensorEntity):
+    """How the hub is reached: on the local network, remotely through the Cozify cloud, or not at all.
+
+    On the hub's own device. Always available: "offline" is the state when the hub does not answer.
+    """
+
+    _attr_has_entity_name = True
+    _attr_translation_key = "connection"
+    _attr_device_class = SensorDeviceClass.ENUM
+    _attr_options = [CONNECTION_LOCAL, CONNECTION_REMOTE, CONNECTION_OFFLINE]
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+
+    def __init__(self, coordinator: CozifyHubCoordinator, hub_id: str) -> None:
+        super().__init__(coordinator)
+        self._attr_unique_id = f"hub_{hub_id}_connection"
+        self._attr_device_info = DeviceInfo(identifiers={(DOMAIN, hub_identifier(hub_id))})
+
+    @property
+    def suggested_object_id(self) -> str:
+        return "Connection"  # the English name in every language, as the other entity ids
+
+    @property
+    def available(self) -> bool:
+        return True
+
+    @property
+    def native_value(self) -> str:
+        if not self.coordinator.last_update_success:
+            return CONNECTION_OFFLINE
+        return CONNECTION_LOCAL if self.coordinator.connection_mode == CONNECTION_MODE_LOCAL else CONNECTION_REMOTE
 
 
 class CozifyHubSensor(CozifyHubEntity, SensorEntity):

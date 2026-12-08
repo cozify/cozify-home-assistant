@@ -3,6 +3,8 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
+from custom_components.cozify.hub.api import CozifyHubConnectionError
+
 
 HUB_ID = "00000000-0000-0000-0000-000000000001"
 HUB_IP = "192.0.2.75"
@@ -97,6 +99,8 @@ def cloud():
         get_lan_addresses=AsyncMock(return_value=[]),  # nothing found on the network unless a test says so
         get_hub_info_local=AsyncMock(return_value={"reachable": True, "online": True, "hubId": HUB_ID,
                                                    "name": "Cozify HUB", "version": HUB_VERSION}),
+        # the cloud relay does not reach the hub unless a test says so
+        get_hub_info_remote=AsyncMock(side_effect=CozifyHubConnectionError("no relay")),
     )
     with patch.multiple("custom_components.cozify.hub.api.CozifyHubAuth", **mocks):
         yield mocks

@@ -69,6 +69,14 @@
           "hub_ip": "The HUB's IP address (e.g. 192.0.2.75)"
         }
       },
+      "hub_remote": {
+        "title": "HUB not found on this network",
+        "description": "{hub_name} did not answer on the network Home Assistant is on, but the Cozify cloud reaches it. Use the remote connection through the Cozify cloud, or enter the HUB's local IP address.",
+        "menu_options": {
+          "hub_remote_use": "Remote connection through the Cozify cloud (a paid feature of the HUB; slower; switches to local automatically as soon as the HUB is found on the network)",
+          "hub_ip": "Enter the HUB's IP address"
+        }
+      },
       "reauth_confirm": {
         "title": "Sign in to Cozify again",
         "description": "The hub refused the stored key. Enter the e-mail address of your Cozify account to get a new sign-in code.",
@@ -78,7 +86,7 @@
       },
       "pick_hub": {
         "title": "Choose the HUB",
-        "description": "These HUBs on your Cozify account are not set up yet. The address shown is where the HUB was found on your network; a HUB without one asks for its address next.",
+        "description": "These HUBs on your Cozify account are not set up yet. The address shown is where the HUB was found on your network; for a HUB without one, the remote connection through the Cozify cloud or its address is asked next.",
         "data": {
           "hub_id": "HUB",
           "hub_ip": "Or the HUB's IP address"
@@ -213,6 +221,9 @@
       "hub_not_found": "Nothing answers at this address. Check the IP address and that the HUB is on the same network as Home Assistant.",
       "not_a_hub": "Something answers at this address, but it is not a Cozify HUB.",
       "wrong_hub": "A different HUB answers at this address. Enter the address of the HUB you chose.",
+      "remote_not_allowed": "The HUB was not found on this network, and remote use through the Cozify cloud is not available for this HUB (a paid feature). Enter the HUB's local IP address.",
+      "remote_refused": "The HUB was not found on this network, and the Cozify cloud refused remote use of it (no rights to the HUB, or the HUB is inactive). Enter the HUB's local IP address.",
+      "hub_offline": "The HUB was not found on this network, and it is not connected to the Cozify cloud either (offline). Check that the HUB is on, or enter its local IP address.",
       "cloud_incomplete": "The Cozify cloud did not list all of the account's HUBs. Try again in a moment.",
       "no_choice": "Choose a HUB or enter an IP address.",
       "no_identity": "The device answered, but did not tell which Cozify HAN it is.",
@@ -446,6 +457,14 @@
           "winter_day": "Winter day",
           "other_time": "Other time"
         }
+      },
+      "connection": {
+        "name": "Connection",
+        "state": {
+          "local": "Local",
+          "remote": "Remote (Cozify cloud)",
+          "offline": "Offline"
+        }
       }
     },
     "select": {
@@ -578,6 +597,14 @@
     "same_appliance": {
       "title": "Is {device} the same as {appliance}?",
       "description": "The measured device {device} switches at the same time and at the same power as {appliance}. If it is a plug in front of that appliance: open the appliances page of the Cozify Energy dashboard, pick {device}, type {appliance} as the new name and press Rename. The two become one, measured exactly. If they are different things, ignore this."
+    },
+    "remote_not_allowed": {
+      "title": "Remote use not available for {hub_name}",
+      "description": "{hub_name} is set up to be reached remotely through the Cozify cloud, but remote use is not available for this HUB (a paid feature of the HUB). Home Assistant tries again less often and switches to the local connection by itself as soon as the HUB is found on the network. Turn remote use on for the HUB, or connect it to the same network as Home Assistant."
+    },
+    "remote_refused": {
+      "title": "The Cozify cloud refused remote use of {hub_name}",
+      "description": "{hub_name} is set up to be reached remotely through the Cozify cloud, but the cloud refused: the account has no rights to the HUB, or the HUB is inactive. Home Assistant tries again less often and switches to the local connection by itself as soon as the HUB is found on the network."
     }
   },
   "selector": {
