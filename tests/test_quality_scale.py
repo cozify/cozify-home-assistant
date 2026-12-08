@@ -76,8 +76,10 @@ def test_every_platform_sets_parallel_updates():
 
 def test_the_readme_describes_every_option_and_setup_field():
     """docs-configuration-parameters and docs-installation-parameters: every label of the options flow
-    and of setup, as the user sees it in English, is in the README."""
-    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    and of setup, as the user sees it in English, is in the README or a product page it links (docs/HAN.md,
+    docs/HUB.md, docs/APPLIANCE_LEARNING.md)."""
+    readme = "\n".join((ROOT / f).read_text(encoding="utf-8")
+                       for f in ("README.md", "docs/HAN.md", "docs/HUB.md", "docs/APPLIANCE_LEARNING.md"))
     en = json.loads((ROOT / "custom_components" / DOMAIN / "translations" / "en.json").read_text(encoding="utf-8"))
     # model_*: one "Brand and model" field per appliance ticked, described together in the README
     labels = {label for flow in ("options", "config") for step in en[flow]["step"].values()
