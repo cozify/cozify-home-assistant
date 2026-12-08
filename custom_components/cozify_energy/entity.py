@@ -1,0 +1,57 @@
+"""The base entity of every Cozify Energy entity."""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
+from homeassistant.helpers.entity import Entity
+
+from .const import DOMAIN, NAME
+
+
+def _english_names() -> dict[str, str]:
+    """The English entity names by translation key (read once, when the platform is imported)."""
+    en = json.loads((Path(__file__).parent / "translations" / "en.json").read_text(encoding="utf-8"))
+    return {key: v["name"] for platform in en.get("entity", {}).values() for key, v in platform.items()}
+
+
+ENGLISH = _english_names()
+
+
+def device_info(entry) -> DeviceInfo:
+    """One device per entry: the appliance learning of one house meter."""
+    return DeviceInfo(identifiers={(DOMAIN, entry.entry_id)}, name=NAME, manufacturer="Cozify",
+                      model="Appliance learning", entry_type=DeviceEntryType.SERVICE)
+
+
+class EnergyEntity(Entity):
+    """Named in the context of the device: "Cozify Energy" + the entity's translated name.
+
+    Entity ids are made from the English name in every language, so documents and automations fit
+    everyone. Nothing is polled: the learning writes the states when something changes.
+    """
+
+    _attr_has_entity_name = True
+    _attr_should_poll = False
+
+    def __init__(self, entry, runtime, key: str) -> None:
+        self._entry = entry
+        self._rt = runtime
+        self._attr_unique_id = f"{entry.entry_id}_{key}"
+        self._attr_translation_key = key
+        self._attr_device_info = device_info(entry)
+
+    @property
+    def suggested_object_id(self) -> str | None:
+        return ENGLISH.get(self._attr_translation_key)
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        if self not in self._rt.listeners:
+            self._rt.listeners.append(self)
+
+    async def async_will_remove_from_hass(self) -> None:
+        if self in self._rt.listeners:
+            self._rt.listeners.remove(self)
+        await super().async_will_remove_from_hass()
