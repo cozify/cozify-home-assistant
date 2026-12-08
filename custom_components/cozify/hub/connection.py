@@ -59,6 +59,7 @@ _LOGGER = logging.getLogger(__name__)
 LOCAL_SEARCH_INTERVAL = timedelta(minutes=10)
 SESSION_CHECK_INTERVAL = timedelta(hours=12)
 SESSION_RENEW_BEFORE = timedelta(days=7)
+SESSION_SETUP_TIMEOUT_S = 10  # how long setup waits for a renewal before going on with the stored sign-in
 # After the relay refuses (402/403): 10 min, 20, 40, then every hour. It only changes when remote use is turned on
 # for the hub, and the entry turns local by itself as soon as the hub is found.
 REMOTE_REFUSED_FIRST = timedelta(minutes=10)
@@ -181,6 +182,12 @@ def same_account_entries(hass: HomeAssistant, entry: ConfigEntry) -> list[Config
             if e.data.get(KIND) == KIND_HUB and (e.entry_id == entry.entry_id or (account and _account(e) == account))]
 
 
+def _use_tokens(entry: ConfigEntry, token: str | None, key: str | None) -> None:
+    """Give a loaded entry's running client the token and key (an entry still setting up has none yet)."""
+    if (runtime := getattr(entry, "runtime_data", None)) is not None and hasattr(runtime, "api"):
+        runtime.api.set_tokens(token, key)
+
+
 def _expires_soon(token: str | None, now) -> bool:
     expiry = token_expiry(token)
     return expiry is not None and expiry - now < SESSION_RENEW_BEFORE
@@ -195,6 +202,8 @@ async def async_keep_session(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         _account(entry) or entry.entry_id, asyncio.Lock())
     async with lock:  # entries of one account renew once; the others then see the new token
         token, key = entry.data.get(CONF_CLOUD_TOKEN), entry.data.get(CONF_HUB_TOKEN)
+        # another entry of the account may have renewed this one's data before its client existed: use it
+        _use_tokens(entry, token, key)
         now = dt_util.utcnow()
         if not token or not (_expires_soon(token, now) or _expires_soon(key, now)):
             return False
@@ -213,8 +222,7 @@ async def async_keep_session(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             new_key = keys.get(hub_id) if hub_id else None
             hass.config_entries.async_update_entry(other, data={
                 **other.data, CONF_CLOUD_TOKEN: token, **({CONF_HUB_TOKEN: new_key} if new_key else {})})
-            if (runtime := getattr(other, "runtime_data", None)) is not None and hasattr(runtime, "api"):
-                runtime.api.set_tokens(token, new_key)
+            _use_tokens(other, token, new_key)
             renewed += 1
             if not new_key:
                 _LOGGER.warning("The renewed hub keys did not include a hub of this account; its key is kept")

@@ -1,6 +1,7 @@
 """A Cozify HUB entry (kind "hub"): an ION, ZEN or DIN hub on the local network and the devices behind it."""
 from __future__ import annotations
 
+import asyncio
 from datetime import datetime
 import logging
 
@@ -34,6 +35,7 @@ from .connection import (
     LOCAL_SEARCH_INTERVAL,
     RETRY_AFTER_HONOURED,
     SESSION_CHECK_INTERVAL,
+    SESSION_SETUP_TIMEOUT_S,
     async_keep_session,
     async_clear_refusal,
     async_find_local,
@@ -54,6 +56,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: CozifyHubConfigEntry) ->
     """Set up a Cozify HUB."""
     # the registry entries of an imported Cozify HUB move here before anything creates entities
     await async_take_over(hass, entry)
+    await _renew_session_first(hass, entry)  # an expired key renewed before the hub is asked with it
     session = async_get_clientsession(hass)
     connection_mode = entry.data.get(CONF_CONNECTION_MODE, CONNECTION_MODE_LOCAL)
     if connection_mode == CONNECTION_MODE_CLOUD and (found := await async_find_local(hass, entry)):
@@ -91,6 +94,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: CozifyHubConfigEntry) ->
             raise remote_not_ready(refusal) from err
         raise
     async_clear_refusal(hass, entry)  # the hub answers: a refusal raised by an earlier setup is over
+    # another entry of the account may have renewed the sign-in while this one was setting up
+    api.set_tokens(entry.data.get(CONF_CLOUD_TOKEN), entry.data.get(CONF_HUB_TOKEN))
     if api.hub_version and api.hub_version != entry.data.get(CONF_HUB_VERSION):
         hass.config_entries.async_update_entry(entry, data={**entry.data, CONF_HUB_VERSION: api.hub_version})
     entry.runtime_data = coordinator
@@ -110,13 +115,24 @@ async def async_setup_entry(hass: HomeAssistant, entry: CozifyHubConfigEntry) ->
     return True
 
 
+async def _renew_session_first(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """At setup, renew the sign-in if due (connection.async_keep_session), waiting at most SESSION_SETUP_TIMEOUT_S:
+    a cloud that does not answer must not hold a local hub up. The periodic check tries again later."""
+    try:
+        async with asyncio.timeout(SESSION_SETUP_TIMEOUT_S):
+            await async_keep_session(hass, entry)
+    except TimeoutError:
+        _LOGGER.debug("Renewing the Cozify sign-in did not finish at setup; trying again later")
+    except Exception:  # best effort: setup goes on with the stored sign-in
+        _LOGGER.exception("Unexpected error renewing the Cozify sign-in at setup")
+
+
 @callback
 def _keep_session_periodically(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """Renew the cloud token and hub key before they expire: now, and every SESSION_CHECK_INTERVAL."""
-    async def check(now: datetime | None = None) -> None:
+    """Renew the cloud token and hub key before they expire, every SESSION_CHECK_INTERVAL (and at setup, above)."""
+    async def check(now: datetime) -> None:
         await async_keep_session(hass, entry)
 
-    entry.async_create_background_task(hass, check(), "Cozify HUB sign-in renewal")
     entry.async_on_unload(async_track_time_interval(
         hass, check, SESSION_CHECK_INTERVAL, name="Cozify HUB sign-in renewal", cancel_on_shutdown=True))
 
