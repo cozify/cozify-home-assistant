@@ -383,6 +383,9 @@ async def async_start_all(hass: HomeAssistant, entry: ConfigEntry, learnings: li
     async def _stop_all() -> None:
         for learning in entry_learnings:
             await async_stop(hass, learning)
+        # a meter disabled (no removal hook runs) can make another the main meter; not while stopping
+        if not hass.is_stopping:
+            async_check_roles(hass)
 
     entry.async_on_unload(_stop_all)
     for learning in entry_learnings:
@@ -451,9 +454,10 @@ def _groups(hass: HomeAssistant, main_key: str) -> list[tuple[str, LearningData]
     return out
 
 
-def _group_sensors(hass: HomeAssistant, main_key: str) -> list[list[str]]:
-    """The group circuits' phase power sensors, for learning from history."""
-    return [list(data.meter.power) for _key, data in _groups(hass, main_key)]
+def _group_sensors(hass: HomeAssistant, main_key: str) -> list[dict]:
+    """The group circuits' phase power and export sensors, for learning from history."""
+    return [{"power": list(data.meter.power), "export": list(data.meter.export)}
+            for _key, data in _groups(hass, main_key)]
 
 
 def compare(hass: HomeAssistant, learning: Learning) -> float | None:

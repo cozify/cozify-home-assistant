@@ -16,6 +16,7 @@ before this (a release candidate) takes the learning over the same way at its ne
 """
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
 
@@ -72,7 +73,10 @@ def move_db(sources: list[str], target: str) -> str | None:
             continue
         for suffix in (*SUFFIXES, ""):
             if os.path.exists(source + suffix) and not os.path.exists(target + suffix):
-                os.replace(source + suffix, target + suffix)
+                try:
+                    os.replace(source + suffix, target + suffix)
+                except FileNotFoundError:   # moved away meanwhile (another move of the same database)
+                    continue
         return source
     return None
 
@@ -173,14 +177,23 @@ def _meter_device_id(hass: HomeAssistant, host, key: str) -> str | None:
 async def async_adopt(hass: HomeAssistant, old) -> bool:
     """Bring an old learning entry's database, entities and options to its meter's learning (idempotent).
     True when there was a meter to bring them to."""
-    from .const import PRICE
-    from .learning import ENABLED, METERS
-    from .nilm_runtime import db_path
-
     target = rc_target(hass, old)
     if target is None:
         return False
     host, key = target
+    # the meter's setup and the old entry's may run at the same time: one move per meter at a time, and the
+    # second finds the first one's move done
+    locks = hass.data.setdefault(DOMAIN, {}).setdefault("adopt_locks", {})
+    async with locks.setdefault(key, asyncio.Lock()):
+        await _async_adopt(hass, old, host, key)
+    return True
+
+
+async def _async_adopt(hass: HomeAssistant, old, host, key: str) -> None:
+    from .const import PRICE
+    from .learning import ENABLED, METERS
+    from .nilm_runtime import db_path
+
     moved = await hass.async_add_executor_job(move_db, [db_path(hass, old.entry_id)], db_path(hass, key)) is not None
     reg = er.async_get(hass)
     prefix = f"{old.entry_id}_"
@@ -212,7 +225,6 @@ async def async_adopt(hass: HomeAssistant, old) -> bool:
             options[METERS] = meters
         if hass.config_entries.async_update_entry(host, options=options) or moved:
             _LOGGER.info("The appliance learning of %s moved to the meter's own learning", old.title)
-    return True
 
 
 async def async_adopt_all(hass: HomeAssistant, host) -> None:

@@ -228,8 +228,9 @@ class NilmRuntime:
         self.listeners: list = []     # sensors to refresh
         self._unsub: list = []
         self._replaying = False
-        # the main meter's group circuits, subtracted from its history too (learning.py): () -> [[L1, L2, L3]]
-        self.history_groups: Callable[[], list[list[str]]] | None = None
+        # the main meter's group circuits, subtracted from its history too (learning.py):
+        # () -> [{"power": [L1, L2, L3], "export": [L1, L2, L3] or []}]
+        self.history_groups: Callable[[], list[dict]] | None = None
         # Per named appliance: latest cycle and energy today (for the appliance entities)
         self.seen: dict[str, dict] = store.last_by_label()
         # The total price (minor units per kWh) at a time, and the currency: from the price entity, if any
@@ -1750,7 +1751,7 @@ class NilmRuntime:
         step = float(self.entry.options.get(HISTORY_STEP, DEFAULT_HISTORY_STEP))
         groups = self.history_groups() if self.history_groups is not None else []
         scales = {}
-        for eid in (e for group in groups for e in group):
+        for eid in (e for group in groups for e in (*group["power"], *(group.get("export") or []))):
             state = self.hass.states.get(eid)
             unit = str((state.attributes.get("unit_of_measurement") if state else None) or "W").lower()
             scales[eid] = 1000.0 if unit == "kw" else 1.0
@@ -1861,8 +1862,13 @@ class NilmRuntime:
 
         # the group circuits' readings on the same grid; one not known at a moment is not subtracted then (as
         # live, where a silent group circuit is left out): the main meter's reading is learned anyway
-        group_at = [{ts: p for ts, p, _q in resample([series(e, (scales or {}).get(e, 1.0)) for e in group],
-                                                      start, end, step)} for group in groups]
+        # (net power: the export is subtracted, as live)
+        def scaled(eids):
+            return [series(e, (scales or {}).get(e, 1.0)) for e in eids]
+
+        group_at = [{ts: p for ts, p, _q in resample(scaled(group["power"]), start, end, step,
+                                                      scaled(group.get("export") or []) or None)}
+                    for group in groups]
         found = 0
         for ts, p, q in resample([series(e) for e in power], start, end, step,
                                  [series(e) for e in export] or None,

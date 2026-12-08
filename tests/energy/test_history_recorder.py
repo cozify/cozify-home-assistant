@@ -162,7 +162,7 @@ async def test_history_of_the_main_meter_leaves_the_group_circuits_loads_to_them
         entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(main.entry_id)
     await hass.async_block_till_done()
-    assert main.runtime_data.nilm.history_groups() == [group_power]
+    assert main.runtime_data.nilm.history_groups() == [{"power": group_power, "export": []}]
 
     on_main = await hass.services.async_call(DOMAIN, "learn_from_history", {"days": 1}, blocking=True,
                                              return_response=True)
@@ -189,7 +189,26 @@ def test_a_group_circuit_not_known_at_a_moment_is_not_subtracted_then():
     summary = Counter()
     rt = SimpleNamespace(_points=NilmRuntime._points)
     NilmRuntime._replay_chunk(rt, engine, states, ["m1", "m2", "m3"], [], [], 0.0, 40.0, 10.0, summary,
-                              [["g1", "g2", "g3"]], {"g1": 1000.0, "g2": 1000.0, "g3": 1000.0})
+                              [{"power": ["g1", "g2", "g3"], "export": []}], {"g1": 1000.0, "g2": 1000.0, "g3": 1000.0})
     assert summary["without_group"] == 2         # 0 s and 10 s: the group circuit not known yet
     assert fed == [(0.0, [1000.0, 100.0, 100.0]), (10.0, [1000.0, 100.0, 100.0]),  # learned anyway
                    (20.0, [800.0, 100.0, 100.0]), (30.0, [800.0, 100.0, 100.0])]   # its kW read as W
+
+
+def test_a_group_circuit_s_export_is_subtracted_from_its_history_too():
+    """A group circuit with solar panels: its net power (import less export) is subtracted, as live."""
+    from collections import Counter
+    from types import SimpleNamespace
+
+    from custom_components.cozify.energy.nilm_runtime import NilmRuntime
+
+    fed = []
+    engine = SimpleNamespace(feed=lambda ts, p, q: fed.append(p) or [], skipped=0)
+    point = lambda v: [{"state": v, "last_changed": 0.0}]   # noqa: E731
+    states = {"m1": point("1000"), "m2": point("100"), "m3": point("100"),
+              "g1": point("300"), "g2": point("0"), "g3": point("0"),
+              "e1": point("100"), "e2": point("0"), "e3": point("0")}
+    NilmRuntime._replay_chunk(SimpleNamespace(_points=NilmRuntime._points), engine, states, ["m1", "m2", "m3"],
+                              [], [], 0.0, 10.0, 10.0, Counter(),
+                              [{"power": ["g1", "g2", "g3"], "export": ["e1", "e2", "e3"]}], {})
+    assert fed == [[800.0, 100.0, 100.0]]

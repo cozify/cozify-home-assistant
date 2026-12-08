@@ -206,7 +206,12 @@ class LearningOptions:
     _chosen = None      # the learning these steps change (learning.Learning)
 
     def _learning(self):
-        return self._chosen
+        """The running learning of the chosen meter (its readings, appliances and events, for a problem
+        report); the wrapper made here only when it is not set up."""
+        from .learning import get
+
+        chosen = self._chosen
+        return (get(self.hass, chosen.key) if chosen is not None else None) or chosen
 
     def _lopts(self) -> dict:
         return self._learning().options

@@ -490,3 +490,84 @@ async def test_a_learning_that_was_off_stays_off_also_when_nothing_moves(hass, t
     assert layer.han_learning(han).data["price"] == "sensor.my_price"
     assert await takeover.async_adopt(hass, old) is True          # again: nothing changes
     assert han.options["learning"] is False
+
+
+async def test_two_moves_of_the_same_learning_at_once_do_it_once(hass, tmp_path):
+    """The meter's setup and the old entry's setup at the same time: the moves run one after the other, and
+    the second finds the database moved."""
+    import asyncio
+
+    from homeassistant.const import CONF_HOST
+
+    from custom_components.cozify.energy import takeover
+
+    hass.config.config_dir = str(tmp_path)
+    han = MockConfigEntry(domain=DOMAIN, data={"kind": "han", CONF_HOST: HOST}, entry_id="han_entry")
+    han.add_to_hass(hass)
+    old = _rc_entry(hass, tmp_path, {"source": "han", "meter_entry": "han_entry"})
+    assert await asyncio.gather(takeover.async_adopt(hass, old), takeover.async_adopt(hass, old)) == [True, True]
+    assert (tmp_path / ".storage" / "cozify_appliances_han_entry.db").exists()
+    assert not (tmp_path / ".storage" / f"cozify_appliances_{RC_ID}.db").exists()
+    # a database moved away from under a move is a move done, not an error
+    (tmp_path / "a.db").write_bytes(b"x")
+    with patch_replace():
+        assert takeover.move_db([str(tmp_path / "a.db")], str(tmp_path / "b.db")) == str(tmp_path / "a.db")
+
+
+def patch_replace():
+    from unittest.mock import patch
+    return patch("custom_components.cozify.energy.takeover.os.replace", side_effect=FileNotFoundError)
+
+
+async def test_disabling_the_main_han_makes_the_next_one_the_main_meter(hass, mock_han, aioclient_mock,  # noqa: F811
+                                                                        tmp_path):
+    from homeassistant.config_entries import ConfigEntryDisabler
+
+    mock_han()
+    first = await setup_han(hass, {"prefer_sse": False}, tmp_path)
+    second = await _second_han(hass, aioclient_mock)
+    assert layer.get(hass, second.entry_id).runtime_data.role == "group"
+    await hass.config_entries.async_set_disabled_by(first.entry_id, ConfigEntryDisabler.USER)
+    await hass.async_block_till_done()
+    assert layer.get(hass, second.entry_id).runtime_data.role == "main"      # started again as the main meter
+    await hass.config_entries.async_set_disabled_by(first.entry_id, None)
+    await hass.async_block_till_done()
+    assert layer.get(hass, first.entry_id).runtime_data.role == "main"
+    assert layer.get(hass, second.entry_id).runtime_data.role == "group"
+
+
+async def test_stopping_home_assistant_reloads_nothing(hass, mock_han, aioclient_mock, tmp_path):  # noqa: F811
+    from unittest.mock import patch
+
+    from homeassistant.core import CoreState
+
+    mock_han()
+    first = await setup_han(hass, {"prefer_sse": False}, tmp_path)
+    await _second_han(hass, aioclient_mock)
+    from homeassistant.config_entries import ConfigEntryDisabler
+
+    hass.set_state(CoreState.stopping)
+    with patch.object(hass.config_entries, "async_schedule_reload") as reload:
+        await hass.config_entries.async_set_disabled_by(first.entry_id, ConfigEntryDisabler.USER)
+        await hass.async_block_till_done()
+    reload.assert_not_called()          # the roles changed, but Home Assistant is stopping
+    hass.set_state(CoreState.running)
+
+
+async def test_the_options_work_on_the_running_learning(hass, mock_han, tmp_path):  # noqa: F811
+    """A problem report from the options has the readings, appliances and events: the options flow works on the
+    running learning, not on a copy without them."""
+    mock_han()
+    han = await setup_han(hass, {"prefer_sse": False}, tmp_path)
+    result = await hass.config_entries.options.async_init(han.entry_id)
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "learning_menu"})
+    flow = hass.config_entries.options._progress[result["flow_id"]]
+    assert flow._learning() is layer.get(hass, han.entry_id) and flow._learning().nilm is not None
+    hass.config_entries.options.async_abort(result["flow_id"])
+    # not set up: the options still open, on the meter's settings
+    assert await hass.config_entries.async_unload(han.entry_id)
+    result = await hass.config_entries.options.async_init(han.entry_id)
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "learning_menu"})
+    flow = hass.config_entries.options._progress[result["flow_id"]]
+    assert flow._learning().key == han.entry_id and flow._learning().runtime_data is None
+    hass.config_entries.options.async_abort(result["flow_id"])
