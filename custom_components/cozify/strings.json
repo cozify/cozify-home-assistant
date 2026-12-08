@@ -629,6 +629,10 @@
     "learning_ended": {
       "title": "Appliance learning entry removed: {title}",
       "description": "Appliance learning is now part of every Cozify HAN and of the 3-phase meters behind a Cozify HUB. The appliance learning entry {title} was removed: its meter is gone, or it is a meter behind a hub without power per phase, which does not learn by itself. To learn it anyway, add it with Add integration → Cozify → Appliance learning of another meter. This notice goes away at the next restart."
+    },
+    "han_direct": {
+      "title": "Add Cozify HAN {serial} directly",
+      "description": "{hub} reads Cozify HAN {serial}. Added as a Cozify HAN of its own, the HAN gives faster and more accurate readings straight from your network, and its appliance learning runs on it. It is usually found under Settings → Devices & services → Discovered; otherwise add it with Add integration → Cozify → Cozify HAN and its IP address. When it is added, the hub's copy is hidden and this notice goes away."
     }
   },
   "selector": {

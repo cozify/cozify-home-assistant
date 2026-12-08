@@ -44,7 +44,8 @@ making a release. Contributors' guidelines are in `.github/CONTRIBUTING.md`.
 - **Roles** (`learning.roles`): exactly one main meter in the installation (one Home Assistant is one
   home): the meter chosen as main, else the first Cozify HAN, else the first hub meter. Others are
   `group` (default; its latest per-phase sample is subtracted from the main meter's in the main meter's
-  `LiveSource` adjust; a stale group skips the main sample) or `duplicate` (compared, `nilm_compare`).
+  `LiveSource` adjust and in history replay; a group silent over 90 s is left out, not subtracted, and
+  listed in `silent_groups`) or `duplicate` (compared, `nilm_compare`).
   Choosing a new main demotes the old one (`async_set_role`); a role change reloads the hosts
   (`async_check_roles`). Every meter learns its own loads.
 - **A HAN behind a hub is one device** (`hub/han_link.py`). The hub lists a Cozify HAN it reads

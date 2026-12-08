@@ -202,6 +202,10 @@ class NilmStatusSensor(_NilmBase):
         attrs = {k: v for k, v in self._rt.stats.items() if k != "unknown_events"}
         attrs["meter"] = self._rt.meter_status()
         attrs["learning_id"] = self._entry.entry_id      # the meter in the actions (entry_id)
-        if (role := getattr(getattr(self._entry, "runtime_data", None), "role", None)) is not None:
+        data = getattr(self._entry, "runtime_data", None)
+        if (role := getattr(data, "role", None)) is not None:
             attrs["role"] = role
+        if getattr(data, "silent_groups", None):
+            # group circuits not subtracted now: silent for over 90 s (a hub offline)
+            attrs["silent_groups"] = sorted(data.silent_groups)
         return attrs

@@ -58,6 +58,7 @@ RUNNING = (ConfigEntryState.LOADED, ConfigEntryState.SETUP_IN_PROGRESS, ConfigEn
 
 # The options of a Cozify HAN 1.1 entry that are not copied: whether the learning was on (it is on by default
 # here) and the guide that is gone
+LEARNING_OPTIONS_TAKEN = "learning_options_taken"   # entry.data of a HAN: the old learning options are here
 HAN_DROPPED_OPTIONS = ("appliance_learning", "guide_done")
 HAN_LEARNING_PREFIXES = ("nilm_", "appliance_")
 
@@ -142,6 +143,7 @@ def import_entry(old: ConfigEntry) -> tuple[dict, dict]:
             options[HISTORY_STEP] = old.options["update_interval"]     # its history was recorded at this pace
         if old.minor_version < 2:
             options.setdefault("entity_names", "english")       # entries made before 1.1.1 keep English names
+        data[LEARNING_OPTIONS_TAKEN] = True     # the learning's options came with them (energy/takeover.py)
     else:
         if old.version == 1:     # 0.0.x: a local connection with a configurable port
             data.pop("hub_port", None)

@@ -27,7 +27,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity import entity_sources
 
 from ..const import MOVED_FROM
-from ..takeover import finish_device, new_device_of, move_entity
+from ..takeover import LEARNING_OPTIONS_TAKEN, finish_device, new_device_of, move_entity
 from .const import DOMAIN, HAN_DOMAIN
 
 _LOGGER = logging.getLogger(__name__)
@@ -90,6 +90,13 @@ async def async_take_over(hass: HomeAssistant, entry) -> None:
 
     if old is not None and still_learning(hass, old):
         raise ConfigEntryNotReady(translation_domain=DOMAIN, translation_key="han_still_learning")
+    if old is not None and not entry.data.get(LEARNING_OPTIONS_TAKEN):
+        # a HAN imported by a release candidate left the learning's options behind (household answers, rooms,
+        # masks, the history pace): they come now, once; what is set on the HAN already wins
+        from ..takeover import import_entry
+        _data, imported = import_entry(old)
+        hass.config_entries.async_update_entry(entry, data={**entry.data, LEARNING_OPTIONS_TAKEN: True},
+                                               options={**imported, **entry.options})
     # before Cozify HAN 1.1.0 one database served every HAN: it belongs to an entry that learned
     sources = [han_db(hass, old_id), *([han_legacy_db(hass)] if old is not None and old.options.get("appliance_learning") else [])]
     if await hass.async_add_executor_job(move_db, sources, db_path(hass, entry.entry_id)):
@@ -166,6 +173,7 @@ def _meter_device_id(hass: HomeAssistant, host, key: str) -> str | None:
 async def async_adopt(hass: HomeAssistant, old) -> bool:
     """Bring an old learning entry's database, entities and options to its meter's learning (idempotent).
     True when there was a meter to bring them to."""
+    from .const import PRICE
     from .learning import ENABLED, METERS
     from .nilm_runtime import db_path
 
@@ -186,11 +194,14 @@ async def async_adopt(hass: HomeAssistant, old) -> bool:
         reg.async_update_entity(e.entity_id, config_entry_id=host.entry_id, new_unique_id=new_id,
                                 device_id=_meter_device_id(hass, host, key))
         moved = True
-    if moved:
-        # the learning's options come along; the meter's own (and anything set there already) win
-        learned = {k: v for k, v in old.options.items() if k not in ("appliance_learning", "guide_done")}
-        if old.options.get("appliance_learning") is False:
-            learned[ENABLED] = False
+    # the learning's options come along (also when nothing else had to move: a learning that was off stays
+    # off); the meter's own, and anything set there already, win
+    learned = {k: v for k, v in old.options.items() if k not in ("appliance_learning", "guide_done")}
+    if old.options.get("appliance_learning") is False:
+        learned[ENABLED] = False
+    if old.data.get(PRICE):
+        learned[PRICE] = old.data[PRICE]         # the price sensor picked for the old entry
+    if learned:
         options = dict(host.options)
         if key == host.entry_id:
             options = {**learned, **options}
@@ -199,8 +210,8 @@ async def async_adopt(hass: HomeAssistant, old) -> bool:
             device_id = key[len("hub_"):]
             meters[device_id] = {**learned, **(meters.get(device_id) or {})}
             options[METERS] = meters
-        hass.config_entries.async_update_entry(host, options=options)
-        _LOGGER.info("The appliance learning of %s moved to the meter's own learning", old.title)
+        if hass.config_entries.async_update_entry(host, options=options) or moved:
+            _LOGGER.info("The appliance learning of %s moved to the meter's own learning", old.title)
     return True
 
 

@@ -629,6 +629,10 @@
     "learning_ended": {
       "title": "Laitteiden tunnistuksen merkintä poistettiin: {title}",
       "description": "Laitteiden tunnistus on nyt osa jokaista Cozify HANia ja Cozify HUBin takana olevia 3-vaiheisia mittareita. Laitteiden tunnistuksen merkintä {title} poistettiin: sen mittari on poissa, tai se on HUBin takana oleva mittari ilman vaihekohtaista tehoa, joka ei opi itsestään. Jos haluat silti tunnistuksen, lisää se kohdassa Lisää integraatio → Cozify → Muun mittarin laitteiden tunnistus. Tämä ilmoitus poistuu seuraavassa uudelleenkäynnistyksessä."
+    },
+    "han_direct": {
+      "title": "Lisää Cozify HAN {serial} suoraan",
+      "description": "{hub} lukee Cozify HANia {serial}. Omana Cozify HANinaan lisättynä HAN antaa nopeammat ja tarkemmat lukemat suoraan verkostasi, ja sen laitteiden tunnistus toimii siinä. Se löytyy yleensä kohdasta Asetukset → Laitteet ja palvelut → Löydetyt; muuten lisää se kohdassa Lisää integraatio → Cozify → Cozify HAN sen IP-osoitteella. Kun se on lisätty, HUBin kopio piilotetaan ja tämä ilmoitus poistuu."
     }
   },
   "selector": {

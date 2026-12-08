@@ -60,7 +60,7 @@ The select, text and button entities (*Event to name*, *Appliance name*, *Name e
 
 ### Events
 
-Each event fires `cozify_appliance_detected` (recognised) or `cozify_unknown_appliance` (to be named), with `cycle_id`, `power_w`, `duration_s`, `phases`, `label`, `score` and `alternatives`. For example, a notification when the sauna is on:
+Each event fires `cozify_appliance_detected` (recognised) or `cozify_unknown_appliance` (to be named), with `entry_id` (which meter's learning: its `learning_id`, the same the actions take), `cycle_id`, `power_w`, `duration_s`, `phases`, `label`, `score` and `alternatives`. For example, a notification when the sauna is on:
 
 ```yaml
 triggers:
@@ -76,7 +76,7 @@ actions:
 
 ### Actions
 
-These work while appliance learning runs; otherwise they say so. Each takes an optional `entry_id`, the meter's learning (its `learning_id`, an attribute of the learning status sensor; the dashboard sends it); without it the main meter's learning is used.
+These work while appliance learning runs; otherwise they say so. Each takes an optional `entry_id`, the meter's learning (its `learning_id`, an attribute of the learning status sensor; the dashboard sends it); without it the main meter's learning is used (and when the main meter's learning is off, the action says learning is not running; it never acts on another meter instead).
 
 | Action | What it does |
 |---|---|
@@ -205,6 +205,7 @@ data:
 
 - Home Assistant keeps detailed history for about 10 days by default (`purge_keep_days` in the recorder), so that is how far back it can look. Long-term statistics (5-minute and hourly averages) are too coarse to see appliances switching.
 - The readings are replayed through the same detection as live data, one day at a time, in the background. It sends **no** events or notifications for old cycles.
+- On the main meter, the group circuits' recorded readings are subtracted moment by moment, as live, so a load behind a group circuit is left to that circuit's meter. A moment with no recorded reading of a group circuit (before it was added, or while its hub was offline) is learned without subtracting it.
 - EV charging is masked using the history of the masked entities, and hint devices are matched using their history, so a past event can get a suggestion such as "switch.garage_heater".
 - Events that are already stored (from live detection or an earlier run) are not added twice, so it is safe to run it again.
 - The service returns a summary (cycles found, unknown, with suggestion, recognised, masked, already known).
@@ -241,7 +242,7 @@ The model is a small random forest saved as JSON and evaluated in plain Python o
 - Heaters that cycle under thermostat control look like many short events.
 - With one total power, appliances of the same power on different phases cannot be told apart.
 - A meter that reports seldom (once a minute or less) misses short events.
-- A group circuit is subtracted from the main meter with its latest reading. A meter behind a hub reports every 10 to 30 seconds, so a step on it can reach the main meter late and show there as a short event of its own. When a group circuit has not reported for 90 seconds, the main meter's readings are skipped until it does: a gap, never a guess.
+- A group circuit is subtracted from the main meter with its latest reading. A meter behind a hub reports every 10 to 30 seconds, so a step on it can reach the main meter late and show there as a short event of its own. When a group circuit has not reported for 90 seconds (its hub offline), the main meter learns on without subtracting it, and subtracts it again as soon as it reports. Meanwhile the main meter's learning status sensor lists it in its `silent_groups` attribute (also in the diagnostics); its loads can then be learned by the main meter too.
 - Only a three-phase group circuit is subtracted; a group circuit of one total power is learned on its own but not subtracted (which phase it is on is not known).
 
 ## Shared library

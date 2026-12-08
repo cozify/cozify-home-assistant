@@ -118,9 +118,20 @@ async def test_two_hans_the_second_is_a_group_circuit_subtracted_from_the_first(
     # the main meter learns from its reading less the group circuit's, phase by phase
     _feed(group, [100.0, 300.0, 500.0])
     assert main.live._adjust([1000.0, 1000.0, 1000.0], None) == ([900.0, 700.0, 500.0], None)
-    # a group circuit whose reading is old makes the main meter's reading unknown: skipped, never guessed
+    # a group circuit silent for over 90 s (a hub offline) is not subtracted: the main meter learns on, and says
+    # so on its status sensor and in the diagnostics, until the group circuit reports again
     group.live.latest = (time.monotonic() - layer.GROUP_STALE_S - 1, [1.0, 1.0, 1.0], None)
-    assert main.live._adjust([1000.0, 1000.0, 1000.0], None) is None
+    assert main.live._adjust([1000.0, 1000.0, 1000.0], None) == ([1000.0, 1000.0, 1000.0], None)
+    assert list(main.runtime_data.silent_groups) == [second.entry_id]
+    for listener in main.nilm.listeners:
+        listener.async_write_ha_state()
+    status = hass.states.get("sensor.cozify_han_appliance_learning_status")
+    assert status.attributes["silent_groups"] == [second.entry_id]
+    from custom_components.cozify.diagnostics import learning_diagnostics
+    assert learning_diagnostics(hass, first)[0]["silent_groups"] == [second.entry_id]
+    _feed(group, [100.0, 300.0, 500.0])
+    assert main.live._adjust([1000.0, 1000.0, 1000.0], None) == ([900.0, 700.0, 500.0], None)
+    assert main.runtime_data.silent_groups == {}
     # one device each, named for its HAN
     for entry in (first, second):
         assert len(dr.async_entries_for_config_entry(dr.async_get(hass), entry.entry_id)) == 1
@@ -331,8 +342,8 @@ async def test_a_release_candidate_s_hub_meter_learning_comes_to_the_hub_meter(h
     for e in _learning_entities(hass, hub.entry_id):
         er.async_get(hass).async_remove(e.entity_id)
     (tmp_path / ".storage" / "cozify_appliances_hub_dev-3em.db").unlink()
-    old = _rc_entry(hass, tmp_path, {"source": "hub", "meter_entry": "hub_entry", "meter_device": "dev-3em"},
-                    {"appliance_learning": False})
+    old = _rc_entry(hass, tmp_path, {"source": "hub", "meter_entry": "hub_entry", "meter_device": "dev-3em",
+                                     "price": "sensor.my_price"}, {"appliance_learning": False})
     await hass.config_entries.async_setup(hub.entry_id)
     await hass.async_block_till_done()
     await hass.config_entries.async_setup(old.entry_id)
@@ -340,6 +351,10 @@ async def test_a_release_candidate_s_hub_meter_learning_comes_to_the_hub_meter(h
     assert hass.config_entries.async_get_entry(RC_ID) is None
     meter = hub.options["meters"]["dev-3em"]
     assert meter["household_heating"] == "electric" and meter["learning"] is False      # it was off: stays off
+    assert meter["price"] == "sensor.my_price"
+    assert await hass.config_entries.async_reload(hub.entry_id)
+    await hass.async_block_till_done()
+    assert layer.get(hass, "hub_dev-3em").data["price"] == "sensor.my_price"   # the learning's price
     e = er.async_get(hass).async_get(RC_ENTITIES[("select", "nilm_pick")])
     assert e.config_entry_id == hub.entry_id and e.unique_id == "hub_dev-3em_nilm_pick"
     assert e.device_id == layer.meter_device(hass, layer.get(hass, "hub_dev-3em")).id
@@ -370,6 +385,11 @@ async def test_a_reader_behind_the_hub_learns_until_it_is_set_up_as_a_cozify_han
     await hass.config_entries.async_setup(hub.entry_id)
     await hass.async_block_till_done()
     assert layer.roles(hass) == {"hub_dev-han": "main"}
+    # the hub suggests adding the HAN directly: faster, more accurate readings
+    from homeassistant.helpers import issue_registry as ir
+    issue = ir.async_get(hass).async_get_issue(DOMAIN, "han_direct_hub_entry_dev-han")
+    assert issue is not None and issue.translation_key == "han_direct" and not issue.is_fixable
+    assert issue.translation_placeholders["serial"] == SERIAL
     # the same reader set up as a Cozify HAN (not on the network here: only its entry and device)
     han = MockConfigEntry(domain=DOMAIN, unique_id=HAN_UUID, data={"kind": "han", "host": "192.0.2.80"},
                           options={"learning": False})
@@ -379,6 +399,14 @@ async def test_a_reader_behind_the_hub_learns_until_it_is_set_up_as_a_cozify_han
     await hass.async_block_till_done()
     assert layer.get(hass, "hub_dev-han") is None
     assert "hub_dev-han" not in layer.roles(hass)
+    assert ir.async_get(hass).async_get_issue(DOMAIN, "han_direct_hub_entry_dev-han") is None   # done
+    # the hub removed: nothing of it is left behind
+    await hass.config_entries.async_remove(han.entry_id)
+    await hass.async_block_till_done()
+    assert ir.async_get(hass).async_get_issue(DOMAIN, "han_direct_hub_entry_dev-han") is not None
+    await hass.config_entries.async_remove(hub.entry_id)
+    await hass.async_block_till_done()
+    assert ir.async_get(hass).async_get_issue(DOMAIN, "han_direct_hub_entry_dev-han") is None
 
 
 async def test_a_group_circuit_s_own_readings_are_what_the_main_meter_subtracts(hass, mock_han, hub_api, tmp_path):  # noqa: F811
@@ -407,3 +435,58 @@ async def test_the_main_meter_stays_until_another_is_chosen(hass, mock_han, tmp_
     result = await hass.config_entries.options.async_configure(result["flow_id"], {"learning_role": "main",
                                                                                    "learning": True})
     assert result["type"] == "create_entry" and layer.roles(hass) == {han.entry_id: "main"}
+
+
+async def test_a_group_meter_s_rooms_are_kept_before_it_starts(hass):
+    """Rooms a hub meter has taken count while the hub is not set up yet: the HAN does not follow their devices."""
+    from homeassistant.helpers import area_registry as ar
+
+    from custom_components.cozify.energy.houses import claimed_by_others, excluded_areas
+
+    sauna = ar.async_get(hass).async_create("Sauna").id
+    han = MockConfigEntry(domain=DOMAIN, data={"kind": "han", "host": HOST}, entry_id="han")
+    hub = MockConfigEntry(domain=DOMAIN, data=entry_data(), options={"meters": {"dev-3em": {
+        "appliance_areas": [sauna]}}}, entry_id="hub")
+    for entry in (han, hub):
+        entry.add_to_hass(hass)
+    learning = layer.han_learning(han)
+    assert claimed_by_others(hass, learning) == {sauna} and sauna in excluded_areas(hass, learning)
+
+
+async def test_actions_without_a_meter_go_to_the_main_meter_only(hass, mock_han, hub_api, tmp_path):  # noqa: F811
+    """The main meter's learning is off: an action without entry_id says learning is not running, rather than
+    acting on a group circuit's events."""
+    from homeassistant.exceptions import ServiceValidationError
+
+    mock_han()
+    await setup_han(hass, {"prefer_sse": False, "learning": False}, tmp_path)
+    await _hub(hass, hub_api)
+    assert layer.get(hass, "hub_dev-3em").nilm is not None
+    with pytest.raises(ServiceValidationError):
+        await hass.services.async_call(DOMAIN, "export_cycles", {}, blocking=True, return_response=True)
+    result = await hass.services.async_call(DOMAIN, "export_cycles", {"entry_id": "hub_dev-3em"}, blocking=True,
+                                            return_response=True)
+    assert "rows" in result
+
+
+async def test_a_learning_that_was_off_stays_off_also_when_nothing_moves(hass, tmp_path):
+    """A release candidate's learning entry that never learned (off: no database, no entities): its settings
+    still come, so it does not turn on; and its price sensor becomes the meter's."""
+    from homeassistant.const import CONF_HOST
+
+    from custom_components.cozify.energy import takeover
+
+    hass.config.config_dir = str(tmp_path)
+    han = MockConfigEntry(domain=DOMAIN, data={"kind": "han", CONF_HOST: HOST}, entry_id="han_entry",
+                          options={"prefer_sse": False})
+    han.add_to_hass(hass)
+    old = MockConfigEntry(domain=DOMAIN, entry_id=RC_ID, data={"kind": "energy", "source": "han",
+                                                               "meter_entry": "han_entry", "price": "sensor.my_price"},
+                          options={"appliance_learning": False})
+    old.add_to_hass(hass)
+    assert await takeover.async_adopt(hass, old) is True
+    assert han.options["learning"] is False and han.options["price"] == "sensor.my_price"
+    assert han.options["prefer_sse"] is False
+    assert layer.han_learning(han).data["price"] == "sensor.my_price"
+    assert await takeover.async_adopt(hass, old) is True          # again: nothing changes
+    assert han.options["learning"] is False

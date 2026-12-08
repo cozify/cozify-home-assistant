@@ -60,5 +60,6 @@ def learning_diagnostics(hass: HomeAssistant, entry: ConfigEntry) -> list[dict]:
         data = learning.runtime_data
         rt = getattr(data, "nilm", None)
         out.append({"enabled": learning.enabled, "role": getattr(data, "role", None),
+                    "silent_groups": sorted(getattr(data, "silent_groups", None) or {}),
                     "meter": rt.meter_status() if rt is not None else None})
     return out

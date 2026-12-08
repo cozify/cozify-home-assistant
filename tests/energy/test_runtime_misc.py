@@ -420,6 +420,7 @@ async def test_an_event_named_by_a_hint_is_offered_as_the_suggestion(hass, mock_
     await hass.async_block_till_done()
     assert [e.data["cycle_id"] for e in unknown] == [7]
     assert unknown[0].data["suggestion"] == "Garage heater"
+    assert unknown[0].data["entry_id"] == entry.entry_id          # which meter's learning: what the actions take
 
 
 # --- learning from history ------------------------------------------------------------------------------

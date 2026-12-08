@@ -33,6 +33,11 @@ subtracted from the HAN's readings; without one the first meter is the main mete
 their own power are not learned; they help the learning name what it sees. See
 [Appliance learning](APPLIANCE_LEARNING.md#which-meters-learn-and-their-roles).
 
+A Cozify HAN that the hub reads but that is not set up as a Cozify HAN gets a notice under Settings → Repairs:
+added directly, it gives faster and more accurate readings (the hub reports every 10 to 30 seconds), and its
+learning runs on it. It is usually found under *Discovered*, or can be added by its IP address. Once it is added,
+the hub's copy is hidden, the notice goes away and the Cozify HAN learns in its place.
+
 ## Setting it up
 
 A hub on the same network as Home Assistant is found by itself: it shows up under **Settings → Devices &

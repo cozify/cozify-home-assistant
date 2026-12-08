@@ -31,14 +31,31 @@ def _learnings(hass: HomeAssistant) -> list:
                     and e.entry_id not in keys]
 
 
-def _others(hass: HomeAssistant, entry) -> list:
-    return [e for e in _learnings(hass) if e.entry_id != entry.entry_id]
+def _claims(hass: HomeAssistant) -> dict[str, list]:
+    """The rooms each learning meter of the installation has taken, by its learning key: from the options of
+    every configured meter, so a meter that has not started yet (a hub that starts after the HAN) still keeps
+    its rooms from the others."""
+    from .const import KIND, KIND_ENERGY, KIND_HAN, KIND_HUB, SOURCE
+    from .learning import METERS, registered
+
+    out: dict[str, list] = {}
+    for entry in hass.config_entries.async_entries(DOMAIN):
+        kind = entry.data.get(KIND)
+        if kind == KIND_HAN or (kind == KIND_ENERGY and entry.data.get(SOURCE, "entities") == "entities"):
+            out[entry.entry_id] = list(entry.options.get(AREAS) or [])
+        elif kind == KIND_HUB:
+            for device_id, options in (entry.options.get(METERS) or {}).items():
+                out[f"hub_{device_id}"] = list((options or {}).get(AREAS) or [])
+    for learning in registered(hass):           # what is running now wins
+        out[learning.key] = list(learning.options.get(AREAS) or [])
+    return out
 
 
 def claimed_by_others(hass: HomeAssistant, entry) -> set[str]:
     out: set[str] = set()
-    for other in _others(hass, entry):
-        out |= set(other.options.get(AREAS) or [])
+    for key, areas in _claims(hass).items():
+        if key != entry.entry_id:
+            out |= set(areas)
     return out
 
 

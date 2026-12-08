@@ -629,6 +629,10 @@
     "learning_ended": {
       "title": "Apparatinlärningsposten togs bort: {title}",
       "description": "Apparatinlärningen är nu en del av varje Cozify HAN och av 3-fasmätarna bakom en Cozify HUB. Apparatinlärningsposten {title} togs bort: dess mätare finns inte längre, eller så är det en mätare bakom en hubb utan effekt per fas, som inte lär sig av sig själv. Vill du ändå lära den, lägg till den med Lägg till integration → Cozify → Apparatinlärning för en annan mätare. Meddelandet försvinner vid nästa omstart."
+    },
+    "han_direct": {
+      "title": "Lägg till Cozify HAN {serial} direkt",
+      "description": "{hub} läser Cozify HAN {serial}. Tillagd som en egen Cozify HAN ger HAN:en snabbare och noggrannare värden direkt från ditt nätverk, och dess apparatinlärning körs på den. Den hittas oftast under Inställningar → Enheter och tjänster → Upptäckta; annars lägg till den med Lägg till integration → Cozify → Cozify HAN och dess IP-adress. När den är tillagd döljs hubbens kopia och meddelandet försvinner."
     }
   },
   "selector": {

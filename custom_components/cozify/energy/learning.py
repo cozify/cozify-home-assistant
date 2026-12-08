@@ -26,7 +26,7 @@ from __future__ import annotations
 
 import logging
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
@@ -36,7 +36,7 @@ from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 
 from ..common import entries
 from .const import DOMAIN, KIND, KIND_ENERGY, KIND_HAN, KIND_HUB, METER_DEVICE, METER_ENTRY, NAME, SOURCE
-from .const import SOURCE_HAN, SOURCE_HUB
+from .const import PRICE, SOURCE_HAN, SOURCE_HUB
 from .source import HUB_PHASE_KEYS, LiveSource, Meter, resolve
 
 _LOGGER = logging.getLogger(__name__)
@@ -63,6 +63,8 @@ class LearningData:
     role: str
     nilm: Any = None                    # the learning runtime (nilm_runtime.NilmRuntime); None when off
     live: LiveSource | None = None      # the meter's live readings
+    # the main meter: group circuits not subtracted now because they have been silent (key -> since, wall clock)
+    silent_groups: dict[str, float] = field(default_factory=dict)
 
 
 class Learning:
@@ -161,8 +163,10 @@ def han_learning(entry: ConfigEntry) -> Learning:
     if not identifiers:
         info = getattr(han, "device_info", None) or {}
         identifiers = {(DOMAIN, info.get("mac", entry.entry_id))}
-    return Learning(entry, entry.entry_id, {SOURCE: SOURCE_HAN, METER_ENTRY: entry.entry_id},
-                    DeviceInfo(identifiers=identifiers), entry.title, "Cozify HAN")
+    data = {SOURCE: SOURCE_HAN, METER_ENTRY: entry.entry_id}
+    if entry.options.get(PRICE):
+        data[PRICE] = entry.options[PRICE]      # a price sensor picked for the learning goes before the HAN's
+    return Learning(entry, entry.entry_id, data, DeviceInfo(identifiers=identifiers), entry.title, "Cozify HAN")
 
 
 def is_hub_meter(device: dict) -> bool:
@@ -185,8 +189,10 @@ def hub_learnings(entry: ConfigEntry) -> list[Learning]:
         if device_id in links or not is_hub_meter(device):
             continue
         name = str(device.get("name") or device_id)
-        out.append(Learning(entry, f"hub_{device_id}",
-                            {SOURCE: SOURCE_HUB, METER_ENTRY: entry.entry_id, METER_DEVICE: device_id},
+        data = {SOURCE: SOURCE_HUB, METER_ENTRY: entry.entry_id, METER_DEVICE: device_id}
+        if price := ((entry.options.get(METERS) or {}).get(device_id) or {}).get(PRICE):
+            data[PRICE] = price
+        out.append(Learning(entry, f"hub_{device_id}", data,
                             DeviceInfo(identifiers={(DOMAIN, hub_identifier(device_id))}), name, name, device_id))
     return out
 
@@ -337,6 +343,8 @@ async def async_start(hass: HomeAssistant, learning: Learning, meter: Meter | No
             rt = await async_setup_nilm(hass, learning, data.meter)
             if rt is not None:
                 adjust = _subtract_groups(hass, learning.key) if role == ROLE_MAIN else None
+                if role == ROLE_MAIN:
+                    rt.history_groups = lambda: _group_sensors(hass, learning.key)
                 live = LiveSource(hass, data.meter, rt.async_feed, adjust=adjust)
                 rt.live = data.live = live
                 live.start()
@@ -403,23 +411,49 @@ def _subtract_groups(hass: HomeAssistant, main_key: str):
     learned once, by its own meter. A group circuit whose reading is not known now makes the main meter's
     reading unknown too: skipped, never guessed. A duplicate is never subtracted."""
 
+    from .nilm_runtime import subtract
+
     def adjust(p: list[float], q: list[float] | None):
-        out = list(p)
         now = time.monotonic()
-        for learning in hass.data.get(DOMAIN, {}).get(_REGISTRY, {}).values():
-            data = learning.runtime_data
-            if learning.key == main_key or data is None or data.role != ROLE_GROUP or data.live is None:
-                continue
-            if data.meter is None or data.meter.phases != 3:
-                continue        # one total power: which phase it is on is not known
-            latest = data.live.latest
+        main = get(hass, main_key)
+        silent = getattr(getattr(main, "runtime_data", None), "silent_groups", None)
+        readings = []
+        for key, data in _groups(hass, main_key):
+            latest = data.live.latest if data.live is not None else None
             if latest is None or now - latest[0] > GROUP_STALE_S:
-                return None
-            for i in range(3):
-                out[i] -= latest[1][i]
-        return out, q
+                # silent (a hub offline): the main meter learns on without subtracting it, until it is back
+                if silent is not None and key not in silent:
+                    silent[key] = time.time()
+                    _LOGGER.info("Group circuit %s is silent; it is not subtracted until it reports again", key)
+                continue
+            if silent is not None and silent.pop(key, None) is not None:
+                _LOGGER.info("Group circuit %s reports again; it is subtracted again", key)
+            readings.append(latest[1])
+        if not readings:
+            return p, q
+        meter = getattr(getattr(main, "runtime_data", None), "meter", None)
+        if meter is not None and meter.phases != 3:     # one total power, read as [total, 0, 0]
+            return [*subtract(p[:1], readings), *p[1:]], q
+        return subtract(p, readings), q
 
     return adjust
+
+
+def _groups(hass: HomeAssistant, main_key: str) -> list[tuple[str, LearningData]]:
+    """The running group circuits of 3 phases (one of one total power: which phase it is on is not known)."""
+    out = []
+    for learning in hass.data.get(DOMAIN, {}).get(_REGISTRY, {}).values():
+        data = learning.runtime_data
+        if learning.key == main_key or data is None or data.role != ROLE_GROUP or data.live is None:
+            continue
+        if data.meter is not None and data.meter.phases == 3:
+            out.append((learning.key, data))
+    return out
+
+
+def _group_sensors(hass: HomeAssistant, main_key: str) -> list[list[str]]:
+    """The group circuits' phase power sensors, for learning from history."""
+    return [list(data.meter.power) for _key, data in _groups(hass, main_key)]
 
 
 def compare(hass: HomeAssistant, learning: Learning) -> float | None:

@@ -7,6 +7,7 @@ import logging
 import os
 import time
 from collections import Counter
+from collections.abc import Callable
 from datetime import datetime, timedelta
 from functools import partial
 
@@ -227,6 +228,8 @@ class NilmRuntime:
         self.listeners: list = []     # sensors to refresh
         self._unsub: list = []
         self._replaying = False
+        # the main meter's group circuits, subtracted from its history too (learning.py): () -> [[L1, L2, L3]]
+        self.history_groups: Callable[[], list[list[str]]] | None = None
         # Per named appliance: latest cycle and energy today (for the appliance entities)
         self.seen: dict[str, dict] = store.last_by_label()
         # The total price (minor units per kWh) at a time, and the currency: from the price entity, if any
@@ -1208,6 +1211,7 @@ class NilmRuntime:
         results = await self.hass.async_add_executor_job(self._feed, now, p, q)
         for res in results:
             payload = {
+                "entry_id": self.entry.entry_id,       # which meter's learning (the key the actions take)
                 "cycle_id": res.cycle_id,
                 "power_w": round(res.cycle.total_w),
                 "duration_s": round(res.cycle.duration or 0),
@@ -1744,6 +1748,12 @@ class NilmRuntime:
         mask = list(self.entry.options.get("appliance_mask_entities") or [])
         ctx = list(self.entry.options.get("appliance_context_entities") or [])
         step = float(self.entry.options.get(HISTORY_STEP, DEFAULT_HISTORY_STEP))
+        groups = self.history_groups() if self.history_groups is not None else []
+        scales = {}
+        for eid in (e for group in groups for e in group):
+            state = self.hass.states.get(eid)
+            unit = str((state.attributes.get("unit_of_measurement") if state else None) or "W").lower()
+            scales[eid] = 1000.0 if unit == "kw" else 1.0
         end = dt_util.utcnow()
         start = end - timedelta(days=days)
         self._replaying = True
@@ -1762,10 +1772,11 @@ class NilmRuntime:
             chunk_start = start
             while chunk_start < end:
                 chunk_end = min(chunk_start + timedelta(days=1), end)
-                states = await self._async_states(chunk_start, chunk_end, power + export + reactive)
+                states = await self._async_states(chunk_start, chunk_end,
+                                                  power + export + reactive + list(scales))
                 await self.hass.async_add_executor_job(
                     self._replay_chunk, engine, states, power, export, reactive,
-                    chunk_start.timestamp(), chunk_end.timestamp(), step, summary)
+                    chunk_start.timestamp(), chunk_end.timestamp(), step, summary, groups, scales)
                 chunk_start = chunk_end
                 self._history_progress(
                     round((chunk_start - start) / timedelta(days=1)), days, summary, start)
@@ -1842,14 +1853,25 @@ class NilmRuntime:
         engine.skip_existing = True
         return engine
 
-    def _replay_chunk(self, engine, states, power, export, reactive, start, end, step, summary):
-        def series(eid):
-            return [(ts, to_float(s)) for ts, s in self._points(states.get(eid))]
+    def _replay_chunk(self, engine, states, power, export, reactive, start, end, step, summary,
+                      groups=(), scales=None):
+        def series(eid, scale=1.0):
+            return [(ts, v * scale if (v := to_float(s)) is not None else None)
+                    for ts, s in self._points(states.get(eid))]
 
+        # the group circuits' readings on the same grid; one not known at a moment is not subtracted then (as
+        # live, where a silent group circuit is left out): the main meter's reading is learned anyway
+        group_at = [{ts: p for ts, p, _q in resample([series(e, (scales or {}).get(e, 1.0)) for e in group],
+                                                      start, end, step)} for group in groups]
         found = 0
         for ts, p, q in resample([series(e) for e in power], start, end, step,
                                  [series(e) for e in export] or None,
                                  [series(e) for e in reactive] or None):
+            if group_at:
+                readings = [r for at in group_at if (r := at.get(ts)) is not None]
+                if len(readings) < len(group_at):
+                    summary["without_group"] += 1
+                p = subtract(p, readings)
             summary["samples"] += 1
             if len(p) == 1:             # one total power: the learning sees one phase
                 p, q = [p[0], 0.0, 0.0], ([q[0], 0.0, 0.0] if q else None)
@@ -1910,6 +1932,17 @@ class NilmRuntime:
             self._edit_timer()
             self._edit_timer = None
         await self.hass.async_add_executor_job(self.store.close)
+
+
+def subtract(p: list[float], groups: list[list[float]]) -> list[float]:
+    """The main meter's power less its group circuits' (3-phase each): phase by phase, or from one total."""
+    out = list(p)
+    for g in groups:
+        if len(out) == 3:
+            out = [out[i] - g[i] for i in range(3)]
+        else:
+            out[0] -= sum(g)
+    return out
 
 
 MODEL_FILE = f"{DOMAIN}_appliance_model.json"
@@ -1974,7 +2007,7 @@ def async_register_services(hass: HomeAssistant) -> None:
     per meter): `entry_id` names the meter's learning (learning.py, its key); without it, the main meter's.
     """
     def _runtime(call: ServiceCall) -> NilmRuntime:
-        from .learning import get, registered
+        from .learning import ROLE_MAIN, get, roles
 
         if key := call.data.get("entry_id"):
             learning = get(hass, key)
@@ -1983,11 +2016,12 @@ def async_register_services(hass: HomeAssistant) -> None:
                 # a dashboard names its meter: one whose learning is off must not start it on another
                 raise HomeAssistantError(translation_domain=DOMAIN, translation_key="other_entry")
             return rt
-        runtimes = [rt for learning in registered(hass)
-                    if isinstance(rt := getattr(learning.runtime_data, "nilm", None), NilmRuntime)]
-        if not runtimes:
+        # the main meter's, and only the main meter's: a group circuit must not answer in its place
+        main = next((k for k, role in roles(hass).items() if role == ROLE_MAIN), None)
+        rt = getattr(getattr(get(hass, main), "runtime_data", None), "nilm", None)
+        if not isinstance(rt, NilmRuntime):
             raise ServiceValidationError(translation_domain=DOMAIN, translation_key="not_running")
-        return runtimes[0]
+        return rt
 
     async def _cycle(cur: NilmRuntime, cycle_id: int) -> None:
         """An action on an event that does not exist must fail, not do nothing."""

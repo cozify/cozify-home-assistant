@@ -12,6 +12,7 @@ import logging
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import device_registry as dr, entity_registry as er
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.event import async_track_time_interval
 
@@ -53,7 +54,7 @@ from .connection import (
 from .coordinator import CozifyHubCoordinator
 from ..common import release_device
 from ..takeover import async_take_over
-from .han_link import HAN_READER, find_han_device, hub_device, hub_identifier
+from .han_link import HAN_READER, find_han_device, han_serial, hub_device, hub_identifier
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -111,6 +112,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: CozifyHubConfigEntry) ->
     entry.runtime_data = coordinator
     _register_hub_device(hass, entry, api)  # before the platforms: their devices are connected via the hub
     _link_han_readers(hass, coordinator)
+    _suggest_han_entries(hass, entry, coordinator)
     was_on = _entity_devices(hass, entry)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     _remove_entities_no_longer_made(hass, entry, coordinator)
@@ -192,6 +194,38 @@ def _search_local_periodically(hass: HomeAssistant, entry: ConfigEntry) -> None:
 def _link_han_readers(hass: HomeAssistant, coordinator: CozifyHubCoordinator) -> None:
     """Find the HANs that are also Cozify HAN entries (see han_link)."""
     coordinator.han_links = _han_links(hass, coordinator)
+
+
+HAN_DIRECT_ISSUE = "han_direct_"     # issue id prefix: + hub entry id + "_" + the reader's device id
+
+
+@callback
+def _suggest_han_entries(hass: HomeAssistant, entry: ConfigEntry, coordinator: CozifyHubCoordinator) -> None:
+    """A Cozify HAN the hub reads, but that is not set up as a Cozify HAN: suggest adding it directly, which gives
+    faster and more accurate readings (and its appliance learning). Once it is set up (linked, han_link), the
+    suggestion goes; the hub reloads when that happens."""
+    reg = ir.async_get(hass)
+    prefix = f"{HAN_DIRECT_ISSUE}{entry.entry_id}_"
+    wanted = {}
+    for device_id, device in (coordinator.data or {}).get("devices", {}).items():
+        if device.get("type") == HAN_READER and (serial := han_serial(device)) \
+                and device_id not in coordinator.han_links:
+            wanted[prefix + device_id] = serial
+    for issue_id in [i for (domain, i) in list(reg.issues) if domain == DOMAIN and i.startswith(prefix)]:
+        if issue_id not in wanted:
+            ir.async_delete_issue(hass, DOMAIN, issue_id)
+    for issue_id, serial in wanted.items():
+        ir.async_create_issue(hass, DOMAIN, issue_id, is_fixable=False, is_persistent=False,
+                              severity=ir.IssueSeverity.WARNING, translation_key="han_direct",
+                              translation_placeholders={"serial": serial, "hub": entry.title})
+
+
+@callback
+def _clear_han_suggestions(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    prefix = f"{HAN_DIRECT_ISSUE}{entry.entry_id}_"
+    for domain, issue_id in list(ir.async_get(hass).issues):
+        if domain == DOMAIN and issue_id.startswith(prefix):
+            ir.async_delete_issue(hass, DOMAIN, issue_id)
 
 
 def _han_links(hass: HomeAssistant, coordinator: CozifyHubCoordinator) -> dict[str, str]:
@@ -301,6 +335,7 @@ async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     the main meter may now be another one."""
     from ..energy.learning import async_check_roles
     async_clear_refusal(hass, entry)
+    _clear_han_suggestions(hass, entry)
     async_check_roles(hass)
 
 

@@ -166,3 +166,26 @@ async def test_what_is_not_the_han_s_own_or_moved_already_is_left_alone(hass, tm
     assert reg.async_get_entity_id("sensor", "cozify_han", f"{OLD_ID}_pi_1") is not None     # left: made here
     assert reg.async_get(made.entity_id).platform == DOMAIN
     assert reg.async_get(LEARNING[("select", "nilm_pick")]).platform == "cozify_han"     # the learning's own way
+
+
+async def test_a_han_imported_by_a_release_candidate_gets_the_learning_s_settings_once(hass, mock_han, tmp_path):
+    """A release candidate imported the HAN without the learning's settings: they come at the next start, once;
+    what is set on the HAN already wins."""
+    mock_han()
+    old, _db = _han_1_1(hass, tmp_path)
+    han = MockConfigEntry(domain=DOMAIN, title="Cozify HAN", unique_id=old.unique_id,
+                          data={"kind": "han", "host": HOST, "moved_from": OLD_ID},
+                          options={"update_interval": 10, "prefer_sse": False, "household_heating": "heat_pump"})
+    han.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(han.entry_id)
+    await hass.async_block_till_done()
+    assert han.options["appliance_mask_entities"] == ["sensor.wallbox_status"]
+    assert han.options["household_appliances"] == ["sauna"] and han.options["history_step"] == 10
+    assert han.options["household_heating"] == "heat_pump"           # the HAN's own answer stays
+    assert han.data[takeover.LEARNING_OPTIONS_TAKEN] is True
+    # once: a setting changed later is not overwritten at the next start
+    hass.config_entries.async_update_entry(han, options={**han.options, "household_appliances": []})
+    await hass.async_block_till_done()
+    assert await hass.config_entries.async_reload(han.entry_id)
+    await hass.async_block_till_done()
+    assert han.options["household_appliances"] == []
