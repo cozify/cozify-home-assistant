@@ -48,6 +48,13 @@
           "email": "E-postadress"
         }
       },
+      "hub_discovery": {
+        "title": "Cozify HUB hittades",
+        "description": "Cozify HUB {hub_name} hittades på {host}. Ange e-postadressen till det Cozify-konto som HUB:en hör till. En inloggningskod skickas dit.\n\nCozify stöder den här integrationen i mån av möjlighet. Den är Cozifys bidrag till ekosystemet och öppen för vidareutveckling av communityn.",
+        "data": {
+          "email": "E-postadress"
+        }
+      },
       "otp": {
         "title": "Ange inloggningskoden",
         "description": "En inloggningskod skickades till {email}. Ange den nedan.",
@@ -225,7 +232,8 @@
       "cloud_incomplete": "Cozify-molnet listade inte alla kontots HUB:ar. Försök igen om en stund.",
       "nothing_to_move": "Det finns ingen Cozify HAN- eller Cozify HUB-post att flytta.",
       "hub_reconfigure": "Ändra adressen till en Cozify HUB genom att lägga till HUB:en igen: dess post får den nya adressen.",
-      "han_cannot_connect": "Hittade en Cozify HAN men kunde inte ansluta till den."
+      "han_cannot_connect": "Hittade en Cozify HAN men kunde inte ansluta till den.",
+      "not_a_hub": "Ingen Cozify HUB svarar på den annonserade adressen."
     }
   },
   "options": {

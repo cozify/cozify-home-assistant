@@ -25,6 +25,11 @@ A Cozify HAN that the hub also reads is shown once: when it is set up as a Cozif
 
 ## Setting it up
 
+A hub on the same network as Home Assistant is found by itself: it shows up under **Settings → Devices &
+services** → *Discovered* as **Cozify HUB (hub name)**. Click **Add**, then sign in with the e-mail address and
+code below; the hub and its address are already chosen, so the hub list and the address field are skipped. To add
+a hub that is not found, select **Add integration**, search for **Cozify** and choose **Cozify HUB**.
+
 - **E-mail address**: the address you sign in to the Cozify app with. The Cozify cloud mails a sign-in
   code to it.
 - **Sign-in code**: the one-time code in that e-mail. It is single-use and expires quickly; if it has
@@ -37,8 +42,10 @@ A Cozify HAN that the hub also reads is shown once: when it is set up as a Cozif
 - **The HUB's IP address (e.g. 192.0.2.75)**: asked only when the hub was not found on the local network
   (for example when it is at another location, or Home Assistant reaches the internet through a
   different connection than the hub). Find it in your router's list of connected devices or in the Cozify
-  app. Give it a fixed address (a DHCP reservation in the router) so it does not change; if it does
-  change, add the hub again and enter the new address: the existing hub takes it.
+  app. When the address of a hub set up already changes, Home Assistant takes the new one from the hub's
+  announcement on the network. Where the announcement does not reach Home Assistant (another network
+  segment, mDNS filtered), give the hub a fixed address (a DHCP reservation in the router), or add the hub
+  again and enter the new address: the existing hub takes it.
 
 Before anything is saved, Home Assistant checks that the hub you chose answers at the address. The errors
 say what went wrong: nothing answers at the address, something that is not a Cozify HUB answers, a
@@ -52,7 +59,11 @@ A Cozify HUB has no options.
 
 - Sign-in: e-mail and one-time code → a Cozify cloud token → the hubs' own keys, from both Cozify clouds
   (one account and one sign-in serve both). The hubs are shown by the name in their key.
-- Finding the hub: the Cozify cloud lists the local addresses of the hubs behind the same public internet
+- Discovery: the hub announces itself over mDNS as `_cozify._tcp` on port 8893. Today's firmware sends a single
+  TXT record, `Cozify Hub`, with or without a value (`Cozify Hub=<hub id>`); a hub that announces `vendor=Cozify` and
+  `model=HUB` like the Cozify HAN is recognised too. The announcement is only a hint: the hub is identified by its
+  own `http://<address>:8893/hub`, and a hub set up already takes the announced address.
+- Finding the hub when it was not discovered: the Cozify cloud lists the local addresses of the hubs behind the same public internet
   address as Home Assistant (`GET /ui/0.2/hub/lan_ip`). Each address is asked who it is
   (`http://<address>:8893/hub`, no key needed), and only the hubs on your account are used. The hub id
   from that answer is the hub's identity in Home Assistant.
