@@ -19,7 +19,7 @@ from sklearn.ensemble import RandomForestClassifier
 from sklearn.model_selection import StratifiedKFold, cross_val_predict
 from sklearn.metrics import classification_report
 
-PKG = Path(__file__).resolve().parent.parent / "custom_components" / "cozify_energy"
+PKG = Path(__file__).resolve().parent.parent / "custom_components" / "cozify" / "energy"
 sys.path.insert(0, str(PKG))
 from nilm.features import FEATURES, features  # noqa: E402
 from nilm.signatures import Cycle  # noqa: E402

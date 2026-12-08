@@ -1,0 +1,37 @@
+{
+  "domain": "cozify",
+  "name": "Cozify",
+  "after_dependencies": [
+    "frontend",
+    "http",
+    "recorder",
+    "websocket_api"
+  ],
+  "categories": [
+    "energy.meters_monitoring"
+  ],
+  "codeowners": [
+    "@cozify"
+  ],
+  "config_flow": true,
+  "dependencies": [],
+  "dhcp": [
+    {
+      "hostname": "cozify-han-*"
+    }
+  ],
+  "documentation": "https://github.com/cozify/cozify-home-assistant",
+  "integration_type": "hub",
+  "iot_class": "local_polling",
+  "issue_tracker": "https://github.com/cozify/cozify-home-assistant/issues",
+  "version": "1.0.0-rc1",
+  "zeroconf": [
+    {
+      "type": "_cozify._tcp.local.",
+      "properties": {
+        "vendor": "cozify*",
+        "model": "han*"
+      }
+    }
+  ]
+}

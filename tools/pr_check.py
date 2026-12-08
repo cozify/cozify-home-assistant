@@ -18,7 +18,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-COMPONENT = "custom_components/cozify_energy"
+COMPONENT = "custom_components/cozify"
 MAX_BYTES = 1024 * 1024
 
 # Release notes are written in the GitHub release, not in a file (see AGENTS.md, Making a release).

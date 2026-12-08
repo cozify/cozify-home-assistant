@@ -8,6 +8,7 @@ try:
         MockConfigEntry, async_capture_events, async_fire_time_changed, mock_restore_cache,
     )
     from pytest_homeassistant.components.recorder.common import async_wait_recording_done  # noqa: F401
+    from pytest_homeassistant.test_util.aiohttp import AiohttpClientMockResponse  # noqa: F401
 except ImportError:
     from pytest_homeassistant_custom_component.common import (  # noqa: F401
         MockConfigEntry, async_capture_events, async_fire_time_changed, mock_restore_cache,
@@ -15,6 +16,7 @@ except ImportError:
     from pytest_homeassistant_custom_component.components.recorder.common import (  # noqa: F401
         async_wait_recording_done,
     )
+    from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMockResponse  # noqa: F401
 
 
 async def process(rt, data):

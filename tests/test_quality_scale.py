@@ -9,7 +9,7 @@ from pathlib import Path
 
 import yaml
 
-DOMAIN = "cozify_energy"
+DOMAIN = "cozify"
 ROOT = Path(__file__).resolve().parent.parent
 FILE = ROOT / "custom_components" / DOMAIN / "quality_scale.yaml"
 
@@ -59,14 +59,19 @@ def test_silver_is_met():
 
 
 def test_every_platform_sets_parallel_updates():
-    """parallel-updates: 0 where entities only show what the learning found, 1 where they act."""
-    from custom_components.cozify_energy import PLATFORMS
+    """parallel-updates: 0 where entities only show readings or what the learning found, 1 where they act.
+    Every platform of every kind is one module here that hands the entry to its kind (kinds.py)."""
+    from custom_components.cozify.energy import PLATFORMS as ENERGY
+    from custom_components.cozify.han import PLATFORMS as HAN
+    from custom_components.cozify.hub.const import PLATFORMS as HUB
 
-    expected = {"sensor": 0, "binary_sensor": 0, "select": 1, "button": 1, "text": 1}
-    assert set(expected) == set(PLATFORMS)
-    for platform, value in expected.items():
+    readers = {"sensor", "binary_sensor"}
+    platforms = {str(p) for p in (*HAN, *HUB, *ENERGY)}
+    assert readers <= platforms
+    for platform in sorted(platforms):
         module = importlib.import_module(f"custom_components.{DOMAIN}.{platform}")
-        assert getattr(module, "PARALLEL_UPDATES", None) == value, platform
+        assert getattr(module, "PARALLEL_UPDATES", None) == (0 if platform in readers else 1), platform
+        assert callable(getattr(module, "async_setup_entry", None)), platform
 
 
 def test_the_readme_describes_every_option_and_setup_field():

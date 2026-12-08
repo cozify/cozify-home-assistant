@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Export the cycles from the integration's local database to CSV for training.
 
-    python3 tools/export_cycles.py /config/.storage/cozify_energy_appliances_<entry id>.db > cycles.csv
+    python3 tools/export_cycles.py /config/.storage/cozify_appliances_<entry id>.db > cycles.csv
 
     python3 tools/export_cycles.py --all appliances.db > all.csv
 
@@ -17,7 +17,7 @@ import sqlite3
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "custom_components" / "cozify_energy"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "custom_components" / "cozify" / "energy"))
 from nilm.features import signature_id  # noqa: E402
 
 COLS = ["start", "end", "dp1", "dp2", "dp3", "dq1", "dq2", "dq3", "rise", "label_id", "label_src"]

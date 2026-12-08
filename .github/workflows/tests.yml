@@ -56,5 +56,8 @@ jobs:
         with:
           node-version: "24"
 
-      - name: "Run every button-card template"
-        run: node tests/js/run-templates.mjs
+      - name: "Run every button-card template of the Cozify HAN dashboard"
+        run: node tests/js/run-han-templates.mjs
+
+      - name: "Run every button-card template of the appliance learning dashboard"
+        run: node tests/js/run-energy-templates.mjs
