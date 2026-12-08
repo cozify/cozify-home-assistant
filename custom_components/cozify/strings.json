@@ -4,7 +4,7 @@
     "step": {
       "user": {
         "title": "Cozify",
-        "description": "What do you want to add?\n\nCozify supports this integration on a best-effort basis. It is a contribution to the ecosystem by Cozify and open to the community for further development.",
+        "description": "What do you want to add?",
         "menu_options": {
           "move": "Move from the Cozify HAN or Cozify HUB integration",
           "han": "Cozify HAN",
@@ -21,7 +21,7 @@
       },
       "han": {
         "title": "Cozify HAN",
-        "description": "Enter the IP address of your Cozify HAN. Usually you do not need to: Home Assistant finds the HAN on your network by itself.\n\nCozify supports this integration on a best-effort basis. It is a contribution to the ecosystem by Cozify and open to the community for further development.",
+        "description": "Enter the IP address of your Cozify HAN. Usually you do not need to: Home Assistant finds the HAN on your network by itself.",
         "data": {
           "host": "IP address",
           "name": "Name of this place (optional)"
@@ -43,14 +43,14 @@
       },
       "hub": {
         "title": "Connect a Cozify HUB",
-        "description": "Enter the e-mail address of your Cozify account. A sign-in code is sent to it.\n\nCozify supports this integration on a best-effort basis. It is a contribution to the ecosystem by Cozify and open to the community for further development.",
+        "description": "Enter the e-mail address of your Cozify account. A sign-in code is sent to it.",
         "data": {
           "email": "E-mail address"
         }
       },
       "hub_discovery": {
         "title": "Cozify HUB found",
-        "description": "Found the Cozify HUB {hub_name} at {host}. Enter the e-mail address of the Cozify account the hub belongs to. A sign-in code is sent to it.\n\nCozify supports this integration on a best-effort basis. It is a contribution to the ecosystem by Cozify and open to the community for further development.",
+        "description": "Found the Cozify HUB {hub_name} at {host}. Enter the e-mail address of the Cozify account the hub belongs to. A sign-in code is sent to it.",
         "data": {
           "email": "E-mail address"
         }
@@ -89,7 +89,7 @@
       },
       "energy": {
         "title": "Appliance learning",
-        "description": "Appliance learning recognises which appliances use the electricity from the readings of your house meter, entirely inside Home Assistant. Where do the readings come from?\n\nCozify supports this integration on a best-effort basis. It is a contribution to the ecosystem by Cozify and open to the community for further development.",
+        "description": "Appliance learning recognises which appliances use the electricity from the readings of your house meter, entirely inside Home Assistant. Where do the readings come from?",
         "menu_options": {
           "energy_takeover": "Take over the appliance learning of a Cozify HAN entry",
           "energy_han": "A Cozify HAN",
@@ -240,7 +240,6 @@
     "step": {
       "init": {
         "title": "Cozify",
-        "description": "Cozify supports this integration on a best-effort basis. It is a contribution to the ecosystem by Cozify and open to the community for further development.",
         "menu_options": {
           "general": "Integration: update interval, live stream, entity names",
           "pricing": "Price and tariffs: margin, transfer, tax, fees",
@@ -327,7 +326,7 @@
       },
       "han_report": {
         "title": "Report a problem",
-        "description": "Tell what is wrong in your own words. The next page gives you a finished mail to {address} with the data needed to find the fault. Nothing is sent from here: your own mail app sends it, and you see everything first.\n\nNever included: serial number, network addresses, Wi-Fi name, passwords or keys, mail addresses, and the names of rooms and other devices.\n\nCozify supports this integration on a best-effort basis. It is a contribution to the ecosystem by Cozify and open to the community for further development.",
+        "description": "Tell what is wrong in your own words. The next page gives you a finished mail to {address} with the data needed to find the fault. Nothing is sent from here: your own mail app sends it, and you see everything first.\n\nNever included: serial number, network addresses, Wi-Fi name, passwords or keys, mail addresses, and the names of rooms and other devices.",
         "data": {
           "report_area": "What is it about?",
           "report_when": "When did it happen?",
@@ -396,7 +395,7 @@
       },
       "report": {
         "title": "Report a problem",
-        "description": "Tell what is wrong in your own words. The next page gives you a finished mail to {address} with the data needed to find the fault. Nothing is sent from here: your own mail app sends it, and you see everything first.\n\nNever included: serial number, network addresses, Wi-Fi name, passwords or keys, mail addresses, and the names of rooms and other devices.\n\nCozify supports this integration on a best-effort basis. It is a contribution to the ecosystem by Cozify and open to the community for further development.",
+        "description": "Tell what is wrong in your own words. The next page gives you a finished mail to {address} with the data needed to find the fault. Nothing is sent from here: your own mail app sends it, and you see everything first.\n\nNever included: serial number, network addresses, Wi-Fi name, passwords or keys, mail addresses, and the names of rooms and other devices.",
         "data": {
           "report_area": "What is it about?",
           "report_when": "When did it happen?",
