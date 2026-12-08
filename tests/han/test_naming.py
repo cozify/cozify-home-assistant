@@ -1,5 +1,6 @@
 """A Cozify HAN is named for the device, not for its address: "Cozify HAN <serial>", or "Cozify HAN" when the
 HAN does not tell its serial number. Entity ids stay `cozify_han_…`."""
+import pytest
 from homeassistant.const import CONF_HOST
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers import device_registry as dr
@@ -34,3 +35,26 @@ async def test_the_device_is_named_for_the_han_and_the_ids_stay(hass, mock_han):
     assert not any("sn_test" in i for i in ids)
     await hass.config_entries.async_unload(entry.entry_id)
     await hass.async_block_till_done()
+
+
+@pytest.mark.parametrize(("title", "expected"), [
+    ("Cozify HAN (192.0.2.10)", "Cozify HAN SN-TEST"),           # the old default, its address now
+    ("Cozify HAN (192.0.2.99)", "Cozify HAN SN-TEST"),           # an address it had before
+    ("Cozify HAN (cozify-han-0000.local)", "Cozify HAN SN-TEST"),
+    ("Cozify HAN (garage)", "Cozify HAN (garage)"),              # the user's own
+    ("Meter room", "Meter room"),
+])
+async def test_an_entry_with_the_old_default_title_is_named_for_the_han(hass, mock_han, title, expected):
+    from homeassistant.const import CONF_HOST
+
+    from custom_components.cozify.const import DOMAIN
+
+    from ..common import MockConfigEntry
+
+    mock_han()
+    entry = MockConfigEntry(domain=DOMAIN, title=title, data={"kind": "han", CONF_HOST: HOST},
+                            options={"prefer_sse": False})
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert entry.title == expected

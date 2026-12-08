@@ -7,8 +7,12 @@ learning's entities are on the HAN's device, and its options are among the entry
 """
 from __future__ import annotations
 
+import ipaddress
+import re
+
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant
+from homeassistant.const import CONF_HOST
+from homeassistant.core import HomeAssistant, callback
 
 from ..takeover import async_take_over
 from .coordinator import HanConfigEntry, async_setup_han
@@ -31,6 +35,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: HanConfigEntry) -> bool:
     await async_adopt_all(hass, entry)
     # Read the HAN first: if it does not answer, Home Assistant retries the setup later
     entry.runtime_data = await async_setup_han(hass, entry)
+    _retitle(hass, entry)
     # Reloads only when the options change (compared with the options the entry was loaded with)
     entry.async_on_unload(entry.add_update_listener(update_listener))
 
@@ -45,6 +50,32 @@ async def async_setup_entry(hass: HomeAssistant, entry: HanConfigEntry) -> bool:
     from ..energy.learning import async_start_all, han_learning
     await async_start_all(hass, entry, [han_learning(entry)])
     return True
+
+
+OLD_TITLE = re.compile(r"Cozify HAN \((?P<host>[^()\s]+)\)")
+
+
+def _is_address(host: str, current: str | None) -> bool:
+    if host == current or host.lower().endswith(".local"):
+        return True
+    try:
+        ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return True
+
+
+@callback
+def _retitle(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """An entry made before the HAN was named for itself kept the old default title, "Cozify HAN (<address>)":
+    it takes the HAN's name once, as its device has. A title of the user's own is left alone."""
+    from .config_flow import han_title
+
+    match = OLD_TITLE.fullmatch(entry.title or "")
+    han = entry.runtime_data
+    info = han.device_info or (han.coordinator.data or {}).get("status") or {}
+    if match and info.get("serial") and _is_address(match["host"], entry.data.get(CONF_HOST)):
+        hass.config_entries.async_update_entry(entry, title=han_title(info))
 
 
 async def update_listener(hass: HomeAssistant, entry: ConfigEntry) -> None:
