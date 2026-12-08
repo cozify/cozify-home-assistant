@@ -314,3 +314,51 @@ def test_the_year_is_at_least_this_month():
     finally:
         pe.dt_util.now = real
     assert rt.year.energy == 72.0 and rt.year.cost == 1.77 and rt.year.since == "2026-12-01"
+
+
+async def test_the_last_days_are_seeded_from_the_recorder_at_start(hass, mock_han, freezer):
+    """The 24 h and 7 d sums take the hours before the start from the recorded statistics, once."""
+    from datetime import timedelta
+    from unittest.mock import MagicMock, patch
+
+    from homeassistant.util import dt as dt_util
+
+    freezer.move_to(datetime(2026, 12, 7, 9, 30, tzinfo=TZ))
+    mock_han()
+    hour0 = (dt_util.utcnow() - timedelta(days=2)).replace(minute=0, second=0, microsecond=0)
+    got = {"sensor.cozify_han_total_power_imported": [{"start": (hour0 + timedelta(hours=h)).timestamp(), "change": 1.0}
+                                               for h in range(10)],
+           TOTAL: [{"start": (hour0 + timedelta(hours=h)).timestamp(), "mean": 20.0} for h in range(10)]}
+    recorder = MagicMock()
+    recorder.async_add_executor_job = lambda job: hass.async_add_executor_job(job)
+    calls = []
+
+    def stats(hass_, since, end, ids, period, units, types):
+        calls.append(ids)
+        return {k: v for k, v in got.items() if k in ids}
+
+    hass.config.components.add("recorder")
+    with patch("homeassistant.components.recorder.get_instance", return_value=recorder), \
+            patch("homeassistant.components.recorder.statistics.statistics_during_period", stats):
+        entry = await _setup(hass, BILL)
+        await hass.async_block_till_done()
+    assert calls and calls[0] == {"sensor.cozify_han_total_power_imported", TOTAL}
+    week = hass.states.get("sensor.cozify_han_electricity_cost_7d")
+    assert float(week.state) == pytest.approx(10 * 1.0 * 0.20, abs=0.01)
+    assert entry.runtime_data is not None
+
+    # the price at a time today: the slot's price, or the price now for a time the HAN has no slot for
+    price = next(e for e in hass.data["entity_components"]["sensor"].entities
+                 if e.entity_id == TOTAL)._price
+    assert price.price_at(datetime(2026, 12, 7, 9, 30, tzinfo=TZ).timestamp()) == pytest.approx(price.total())
+
+
+async def test_the_seed_gives_up_quietly_when_the_recorder_cannot_answer(hass, mock_han):
+    from unittest.mock import patch
+
+    mock_han()
+    hass.config.components.add("recorder")
+    with patch("homeassistant.components.recorder.get_instance", side_effect=RuntimeError("no recorder")):
+        await _setup(hass, BILL)
+        await hass.async_block_till_done()
+    assert hass.states.get("sensor.cozify_han_electricity_cost_7d").attributes["partial"] is True

@@ -68,7 +68,7 @@ learn_from_history:
           device_class: power
     entry_id:
       name: Integration entry
-      description: Optional. Refuse the call unless learning runs for this Cozify Energy entry (the dashboard sends it).
+      description: Optional. Refuse the call unless this appliance learning entry runs (the dashboard sends it).
       required: false
       selector:
         text:

@@ -8,10 +8,6 @@ from homeassistant.helpers import device_registry as dr
 from .const import DOMAIN, KIND
 
 
-def kind_of(entry: ConfigEntry) -> str | None:
-    return entry.data.get(KIND)
-
-
 def entries(hass: HomeAssistant, kind: str, ignored: bool = False) -> list[ConfigEntry]:
     """This integration's entries of one kind (disabled ones included). With ignored, also the discoveries
     the user chose to ignore: Home Assistant makes those with empty data, so they have no kind."""
