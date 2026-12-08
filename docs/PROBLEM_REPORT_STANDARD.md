@@ -26,7 +26,7 @@ Two pages:
 
 - `<Product>` is `Cozify HAN`, `Cozify HUB` or `Cozify Energy` (appliance learning), by the kind of entry the report is made from. The subject starts with it.
 - The word `HomeAssistant` (one word, this spelling) is in every subject. Support searches for it.
-- Example: `Cozify HAN HomeAssistant: appliance recognition (1.1.0)`.
+- Example: `Cozify HAN HomeAssistant: price (1.0.0)`.
 
 Body, in this order. **Everything is plain text the user can read. Nothing is packed, encoded or compressed**: nobody wants to send information they cannot read.
 
