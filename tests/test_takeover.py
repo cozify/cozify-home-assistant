@@ -23,6 +23,7 @@ from .hub.conftest import DEVICES, HUB_ID, entry_data, hub_api  # noqa: F401 - t
 UUID = HAN_INFO["uuid"]
 MAC = HAN_INFO["mac"]
 HAN_ID = "old_han_0001"
+SERIAL = "SN-A01-0000"
 HUB_ENTRY = "old_hub_0001"
 # what the hub reports of the HAN behind it: the same HAN as HAN_INFO, by its uuid (the serial number
 # match is in tests/hub/test_han_link.py)
@@ -275,12 +276,22 @@ async def test_a_cozify_hub_entry_moves_with_its_entities_and_devices(hass, hub_
 # --- a HAN behind a hub: one device -------------------------------------------------------------------
 
 @pytest.mark.parametrize("han_first", [True, False])
-async def test_a_han_behind_the_hub_stays_one_device_in_either_order(hass, mock_han, hub_api, han_first):  # noqa: F811
+@pytest.mark.parametrize("match", ["uuid", "serial"])
+async def test_a_han_behind_the_hub_stays_one_device_in_either_order(hass, mock_han, hub_api, han_first, match):  # noqa: F811
     """The old hub had put its signal strength entity of the HAN on the old HAN integration's device, hidden.
     Whichever entry is imported first, it ends on the new HAN device, still hidden, and the hub makes no
-    device or measurements of its own for that HAN."""
-    mock_han()
-    hub_api["get_devices"].return_value = {**DEVICES, "dev-han": HAN_READER}
+    device or measurements of its own for that HAN. The hub tells the HAN by its uuid, or (as the old hub
+    releases matched it) only by the serial number in its model."""
+    reader = HAN_READER
+    if match == "serial":
+        reader = {k: v for k, v in HAN_READER.items() if k != "uuid"} | {"model": f"HAN {SERIAL}"}
+    with patch.dict(HAN_INFO, {"serial": SERIAL}):
+        mock_han()
+        await _han_behind_the_hub(hass, hub_api, reader, han_first)
+
+
+async def _han_behind_the_hub(hass, hub_api, reader, han_first):
+    hub_api["get_devices"].return_value = {**DEVICES, "dev-han": reader}
     _han, han_device, _area = _old_han(hass)
     _hub, _own, _area, ids = _old_hub(hass, han_device=han_device)
     order = (HAN_ID, HUB_ENTRY) if han_first else (HUB_ENTRY, HAN_ID)

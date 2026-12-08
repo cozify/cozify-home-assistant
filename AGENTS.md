@@ -125,10 +125,12 @@ What keeps Silver:
   --cov=custom_components.cozify --cov-report=term-missing`, on both test packages). A change
   brings its tests.
 
-**Then Gold**: `discovery-update-info` and `reconfiguration-flow` for a Cozify HUB, `dynamic-devices` and
-`stale-devices` for a hub's devices, `entity-translations` for the HAN and hub entities,
-`exception-translations`, `icon-translations`, `entity-disabled-by-default`, and README
-`docs-known-limitations`. Platinum adds `strict-typing`.
+**Then Gold**, kind by kind (the comments in `quality_scale.yaml` say which kind lags): for a Cozify HUB
+`discovery`, `discovery-update-info`, `reconfiguration-flow`, `dynamic-devices`,
+`stale-devices` and its README parts (`docs-examples`, `docs-supported-devices`, `docs-use-cases`); for
+appliance learning `entity-category` and `entity-device-class`; for a Cozify HAN and a Cozify HUB
+`entity-translations` and `repair-issues`; for all of them `exception-translations`, `icon-translations`,
+`entity-disabled-by-default` and README `docs-known-limitations`. Platinum adds `strict-typing`.
 
 ## Supported Home Assistant versions
 
