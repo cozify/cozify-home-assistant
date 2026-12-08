@@ -260,6 +260,7 @@ class HubFlow:
                 return await self._use_chosen()
             errors["base"] = "no_choice"
 
+        new.sort(key=lambda hub_id: hub_id not in self._found)  # the hubs found on this network first
         labels = {hub_id: self._hub_name(hub_id, self._found.get(hub_id, ("", {}))[1]) for hub_id in new}
         options = []
         for hub_id in new:

@@ -200,7 +200,7 @@ def hub(hub_id, name="Cozify HUB"):
 
 
 async def test_two_hubs_offered_by_name_with_the_address_found(hass, aioclient_mock, hub_api):
-    keys = {HUB_ID: hub_key(HUB_ID, "Home"), OTHER_ID: hub_key(OTHER_ID, "Cabin")}
+    keys = {OTHER_ID: hub_key(OTHER_ID, "Cabin"), HUB_ID: hub_key(HUB_ID, "Home")}  # the hub found comes first anyway
     account(aioclient_mock, keys, lan_new=[HUB_IP, None, "not-an-address", STRANGER_IP, OTHER_IP], lan_old=[HUB_IP],
             hubs={HUB_IP: hub(HUB_ID, "Home"), STRANGER_IP: hub(STRANGER_ID, "Neighbour"),
                   OTHER_IP: {"json": {"hubId": {"not": "an id"}}}})  # another service answers there

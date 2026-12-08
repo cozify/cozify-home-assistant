@@ -4,7 +4,7 @@
     "step": {
       "user": {
         "title": "Cozify",
-        "description": "Mitä haluat lisätä?\n\nCozify tukee tätä integraatiota mahdollisuuksien mukaan. Se on Cozifyn panos ekosysteemiin ja avoin yhteisön jatkokehitykselle.",
+        "description": "Mitä haluat lisätä?",
         "menu_options": {
           "move": "Siirrä Cozify HAN- tai Cozify HUB -integraatiosta",
           "han": "Cozify HAN",
@@ -21,7 +21,7 @@
       },
       "han": {
         "title": "Cozify HAN",
-        "description": "Syötä Cozify HAN -laitteesi IP-osoite. Yleensä tätä ei tarvita: Home Assistant löytää laitteen verkosta itse.\n\nCozify tukee tätä integraatiota mahdollisuuksien mukaan. Se on Cozifyn panos ekosysteemiin ja avoin yhteisön jatkokehitykselle.",
+        "description": "Syötä Cozify HAN -laitteesi IP-osoite. Yleensä tätä ei tarvita: Home Assistant löytää laitteen verkosta itse.",
         "data": {
           "host": "IP-osoite",
           "name": "Paikan nimi (valinnainen)"
@@ -43,14 +43,14 @@
       },
       "hub": {
         "title": "Yhdistä Cozify HUB",
-        "description": "Anna Cozify-tilisi sähköpostiosoite. Saat kirjautumiskoodin sähköpostiisi.\n\nCozify tukee tätä integraatiota mahdollisuuksien mukaan. Se on Cozifyn panos ekosysteemiin ja avoin yhteisön jatkokehitykselle.",
+        "description": "Anna Cozify-tilisi sähköpostiosoite. Saat kirjautumiskoodin sähköpostiisi.",
         "data": {
           "email": "Sähköpostiosoite"
         }
       },
       "hub_discovery": {
         "title": "Cozify HUB löytyi",
-        "description": "Cozify HUB {hub_name} löytyi osoitteesta {host}. Anna sen Cozify-tilin sähköpostiosoite, jolle HUB kuuluu. Saat kirjautumiskoodin sähköpostiisi.\n\nCozify tukee tätä integraatiota mahdollisuuksien mukaan. Se on Cozifyn panos ekosysteemiin ja avoin yhteisön jatkokehitykselle.",
+        "description": "Cozify HUB {hub_name} löytyi osoitteesta {host}. Anna sen Cozify-tilin sähköpostiosoite, jolle HUB kuuluu. Saat kirjautumiskoodin sähköpostiisi.",
         "data": {
           "email": "Sähköpostiosoite"
         }
@@ -89,7 +89,7 @@
       },
       "energy": {
         "title": "Laitteiden tunnistus",
-        "description": "Laitteiden tunnistus oppii talon mittarin lukemista, mitkä laitteet kuluttavat sähköä, kokonaan Home Assistantin sisällä. Mistä lukemat tulevat?\n\nCozify tukee tätä integraatiota mahdollisuuksien mukaan. Se on Cozifyn panos ekosysteemiin ja avoin yhteisön jatkokehitykselle.",
+        "description": "Laitteiden tunnistus oppii talon mittarin lukemista, mitkä laitteet kuluttavat sähköä, kokonaan Home Assistantin sisällä. Mistä lukemat tulevat?",
         "menu_options": {
           "energy_takeover": "Siirrä Cozify HAN -merkinnän laitteiden oppiminen tänne",
           "energy_han": "Cozify HAN",
@@ -240,7 +240,6 @@
     "step": {
       "init": {
         "title": "Cozify",
-        "description": "Cozify tukee tätä integraatiota mahdollisuuksien mukaan. Se on Cozifyn panos ekosysteemiin ja avoin yhteisön jatkokehitykselle.",
         "menu_options": {
           "general": "Integraatio: päivitysväli, livevirta, entiteettien nimet",
           "pricing": "Hinta ja tariffit: marginaali, siirto, vero, maksut",
@@ -327,7 +326,7 @@
       },
       "han_report": {
         "title": "Ilmoita viasta",
-        "description": "Kerro omin sanoin, mikä on vialla. Seuraava sivu antaa valmiin sähköpostin osoitteeseen {address} ja mukana ovat tiedot, joita vian löytämiseen tarvitaan. Täältä ei lähetetä mitään: oma sähköpostisovelluksesi lähettää viestin, ja näet kaiken ensin.\n\nMukaan ei koskaan tule: sarjanumero, verkko-osoitteet, Wi-Fi-verkon nimi, salasanat tai avaimet, sähköpostiosoitteet eikä huoneiden ja muiden laitteiden nimiä.\n\nCozify tukee tätä integraatiota mahdollisuuksien mukaan. Se on Cozifyn panos ekosysteemiin ja avoin yhteisön jatkokehitykselle.",
+        "description": "Kerro omin sanoin, mikä on vialla. Seuraava sivu antaa valmiin sähköpostin osoitteeseen {address} ja mukana ovat tiedot, joita vian löytämiseen tarvitaan. Täältä ei lähetetä mitään: oma sähköpostisovelluksesi lähettää viestin, ja näet kaiken ensin.\n\nMukaan ei koskaan tule: sarjanumero, verkko-osoitteet, Wi-Fi-verkon nimi, salasanat tai avaimet, sähköpostiosoitteet eikä huoneiden ja muiden laitteiden nimiä.",
         "data": {
           "report_area": "Mitä asia koskee?",
           "report_when": "Milloin se tapahtui?",
@@ -396,7 +395,7 @@
       },
       "report": {
         "title": "Ilmoita viasta",
-        "description": "Kerro omin sanoin, mikä on vialla. Seuraava sivu antaa valmiin sähköpostin osoitteeseen {address} ja mukana ovat tiedot, joita vian löytämiseen tarvitaan. Täältä ei lähetetä mitään: oma sähköpostisovelluksesi lähettää viestin, ja näet kaiken ensin.\n\nMukaan ei koskaan tule: sarjanumero, verkko-osoitteet, Wi-Fi-verkon nimi, salasanat tai avaimet, sähköpostiosoitteet eikä huoneiden ja muiden laitteiden nimiä.\n\nCozify tukee tätä integraatiota mahdollisuuksien mukaan. Se on Cozifyn panos ekosysteemiin ja avoin yhteisön jatkokehitykselle.",
+        "description": "Kerro omin sanoin, mikä on vialla. Seuraava sivu antaa valmiin sähköpostin osoitteeseen {address} ja mukana ovat tiedot, joita vian löytämiseen tarvitaan. Täältä ei lähetetä mitään: oma sähköpostisovelluksesi lähettää viestin, ja näet kaiken ensin.\n\nMukaan ei koskaan tule: sarjanumero, verkko-osoitteet, Wi-Fi-verkon nimi, salasanat tai avaimet, sähköpostiosoitteet eikä huoneiden ja muiden laitteiden nimiä.",
         "data": {
           "report_area": "Mitä asia koskee?",
           "report_when": "Milloin se tapahtui?",

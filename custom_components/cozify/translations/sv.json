@@ -4,7 +4,7 @@
     "step": {
       "user": {
         "title": "Cozify",
-        "description": "Vad vill du lägga till?\n\nCozify stöder den här integrationen i mån av möjlighet. Den är ett bidrag till ekosystemet från Cozify och är öppen för gemenskapen att utveckla vidare.",
+        "description": "Vad vill du lägga till?",
         "menu_options": {
           "move": "Flytta från integrationen Cozify HAN eller Cozify HUB",
           "han": "Cozify HAN",
@@ -21,7 +21,7 @@
       },
       "han": {
         "title": "Cozify HAN",
-        "description": "Ange IP-adressen till din Cozify HAN. Oftast behövs det inte: Home Assistant hittar mätaren i nätverket själv.\n\nCozify stöder den här integrationen i mån av möjlighet. Den är ett bidrag till ekosystemet från Cozify och är öppen för gemenskapen att utveckla vidare.",
+        "description": "Ange IP-adressen till din Cozify HAN. Oftast behövs det inte: Home Assistant hittar mätaren i nätverket själv.",
         "data": {
           "host": "IP-adress",
           "name": "Ställets namn (valfritt)"
@@ -43,14 +43,14 @@
       },
       "hub": {
         "title": "Anslut en Cozify HUB",
-        "description": "Ange e-postadressen till ditt Cozify-konto. En inloggningskod skickas dit.\n\nCozify stöder den här integrationen i mån av möjlighet. Den är Cozifys bidrag till ekosystemet och öppen för vidareutveckling av communityn.",
+        "description": "Ange e-postadressen till ditt Cozify-konto. En inloggningskod skickas dit.",
         "data": {
           "email": "E-postadress"
         }
       },
       "hub_discovery": {
         "title": "Cozify HUB hittades",
-        "description": "Cozify HUB {hub_name} hittades på {host}. Ange e-postadressen till det Cozify-konto som HUB:en hör till. En inloggningskod skickas dit.\n\nCozify stöder den här integrationen i mån av möjlighet. Den är Cozifys bidrag till ekosystemet och öppen för vidareutveckling av communityn.",
+        "description": "Cozify HUB {hub_name} hittades på {host}. Ange e-postadressen till det Cozify-konto som HUB:en hör till. En inloggningskod skickas dit.",
         "data": {
           "email": "E-postadress"
         }
@@ -89,7 +89,7 @@
       },
       "energy": {
         "title": "Apparatinlärning",
-        "description": "Apparatinlärningen lär sig av husets mätare vilka apparater som drar el, helt inne i Home Assistant. Varifrån kommer mätvärdena?\n\nCozify stöder den här integrationen i mån av möjlighet. Den är ett bidrag till ekosystemet från Cozify och är öppen för gemenskapen att utveckla vidare.",
+        "description": "Apparatinlärningen lär sig av husets mätare vilka apparater som drar el, helt inne i Home Assistant. Varifrån kommer mätvärdena?",
         "menu_options": {
           "energy_takeover": "Ta över apparatinlärningen från en Cozify HAN-post",
           "energy_han": "En Cozify HAN",
@@ -240,7 +240,6 @@
     "step": {
       "init": {
         "title": "Cozify",
-        "description": "Cozify stöder den här integrationen i mån av möjlighet. Den är ett bidrag till ekosystemet från Cozify och är öppen för gemenskapen att utveckla vidare.",
         "menu_options": {
           "general": "Integrationen: uppdateringsintervall, liveström, entitetsnamn",
           "pricing": "Pris och tariffer: marginal, överföring, skatt, avgifter",
@@ -327,7 +326,7 @@
       },
       "han_report": {
         "title": "Rapportera ett fel",
-        "description": "Berätta med egna ord vad som är fel. Nästa sida ger dig ett färdigt mejl till {address} med de data som behövs för att hitta felet. Inget skickas härifrån: din egen mejlapp skickar det, och du ser allt först.\n\nTas aldrig med: serienummer, nätverksadresser, Wi-Fi-namn, lösenord eller nycklar, e-postadresser samt namn på rum och andra enheter.\n\nCozify stöder den här integrationen i mån av möjlighet. Den är ett bidrag till ekosystemet från Cozify och är öppen för gemenskapen att utveckla vidare.",
+        "description": "Berätta med egna ord vad som är fel. Nästa sida ger dig ett färdigt mejl till {address} med de data som behövs för att hitta felet. Inget skickas härifrån: din egen mejlapp skickar det, och du ser allt först.\n\nTas aldrig med: serienummer, nätverksadresser, Wi-Fi-namn, lösenord eller nycklar, e-postadresser samt namn på rum och andra enheter.",
         "data": {
           "report_area": "Vad gäller det?",
           "report_when": "När hände det?",
@@ -396,7 +395,7 @@
       },
       "report": {
         "title": "Rapportera ett fel",
-        "description": "Berätta med egna ord vad som är fel. Nästa sida ger dig ett färdigt mejl till {address} med de data som behövs för att hitta felet. Inget skickas härifrån: din egen mejlapp skickar det, och du ser allt först.\n\nTas aldrig med: serienummer, nätverksadresser, Wi-Fi-namn, lösenord eller nycklar, e-postadresser samt namn på rum och andra enheter.\n\nCozify stöder den här integrationen i mån av möjlighet. Den är ett bidrag till ekosystemet från Cozify och är öppen för gemenskapen att utveckla vidare.",
+        "description": "Berätta med egna ord vad som är fel. Nästa sida ger dig ett färdigt mejl till {address} med de data som behövs för att hitta felet. Inget skickas härifrån: din egen mejlapp skickar det, och du ser allt först.\n\nTas aldrig med: serienummer, nätverksadresser, Wi-Fi-namn, lösenord eller nycklar, e-postadresser samt namn på rum och andra enheter.",
         "data": {
           "report_area": "Vad gäller det?",
           "report_when": "När hände det?",
