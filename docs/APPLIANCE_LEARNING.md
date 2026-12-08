@@ -41,7 +41,7 @@ learning meter is either
 By default the first Cozify HAN is the main meter, every other HAN and every meter behind a hub a group circuit.
 Without a HAN the first meter behind a hub is the main meter; without any meter nothing is learned. The role is
 changed in the meter's options (**What this meter measures**); choosing a new main meter makes the old one a
-group circuit. Every meter learns its own loads, whatever its role.
+group circuit. The main meter stays the main meter until another meter is chosen in its place. Every meter learns its own loads, whatever its role.
 
 | Entity (on a Cozify HAN) | What it shows |
 |---|---|
@@ -107,7 +107,7 @@ sensors, then about your home (optional):
 
 The sensors must be power sensors in W or kW (export and import the same), reactive power in var or kvar, and the energy counter in Wh, kWh or MWh; setup says which field is wrong. Everything except the meter can be left empty and changed later under **Configure** (see [Options](#options)). The meter's sensors can be changed later with **Reconfigure** (⋮ on the entry).
 
-Appliance learning entries of a Cozify HAN or of a meter behind a hub, made by the 1.0.0 release candidates, are removed by themselves: the meter learns by itself now. A notice under Settings → Repairs says so once; that meter's learning starts anew.
+Appliance learning entries of a Cozify HAN or of a meter behind a hub, made by the 1.0.0 release candidates, are removed by themselves: the meter learns by itself now, and what the entry learned (its database, its named appliances with their entity ids, its settings) comes along to the meter. A notice under Settings → Repairs says so once. A meter behind a hub with one total power does not learn by itself: its old entry is removed with a notice, and it can be added again as another meter.
 ## Options
 
 **Settings → Devices & services → Cozify → Configure**: on a Cozify HAN **Appliance learning of this meter**, on a Cozify HUB pick the **Meter** (when the hub has several), on another meter's learning entry the menu itself.

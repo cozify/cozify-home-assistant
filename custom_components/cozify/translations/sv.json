@@ -430,7 +430,8 @@
     "error": {
       "invalid_number": "Skriv ett tal, till exempel 2,5 eller 2.5",
       "invalid_date": "Skriv datumet som dag.månad, till exempel 1.11",
-      "low_not_below_high": "Måste vara högre än det låga priset"
+      "low_not_below_high": "Måste vara högre än det låga priset",
+      "main_needed": "Det finns alltid en huvudmätare. För att ändra den här, välj en annan mätare som huvudmätare i den mätarens inställningar."
     },
     "abort": {
       "no_meters": "Ingen mätare bakom den här hubben lär sig apparater: bara 3-fasmätare gör det. Hubben måste vara ansluten."
@@ -623,7 +624,11 @@
     },
     "learning_moved": {
       "title": "Apparatinlärningen flyttade till mätaren: {title}",
-      "description": "Apparatinlärningen är nu en del av varje Cozify HAN och av 3-fasmätarna bakom en Cozify HUB, på mätarens egen enhet, och startar av sig själv. Den separata apparatinlärningsposten {title} togs bort. Dess inställningar finns under Konfigurera → Apparatinlärning för mätaren. Meddelandet försvinner vid nästa omstart."
+      "description": "Apparatinlärningen är nu en del av varje Cozify HAN och av 3-fasmätarna bakom en Cozify HUB, på mätarens egen enhet, och startar av sig själv. Den separata apparatinlärningsposten {title} togs bort; det den lärt sig, de namngivna apparaterna med sina entitets-id och inställningarna följde med till mätaren. Inställningarna finns under Konfigurera → Apparatinlärning för mätaren. Meddelandet försvinner vid nästa omstart."
+    },
+    "learning_ended": {
+      "title": "Apparatinlärningsposten togs bort: {title}",
+      "description": "Apparatinlärningen är nu en del av varje Cozify HAN och av 3-fasmätarna bakom en Cozify HUB. Apparatinlärningsposten {title} togs bort: dess mätare finns inte längre, eller så är det en mätare bakom en hubb utan effekt per fas, som inte lär sig av sig själv. Vill du ändå lära den, lägg till den med Lägg till integration → Cozify → Apparatinlärning för en annan mätare. Meddelandet försvinner vid nästa omstart."
     }
   },
   "selector": {

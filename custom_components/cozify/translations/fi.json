@@ -430,7 +430,8 @@
     "error": {
       "invalid_number": "Kirjoita luku, esimerkiksi 2,5 tai 2.5",
       "invalid_date": "Kirjoita päivämäärä muodossa päivä.kuukausi, esimerkiksi 1.11",
-      "low_not_below_high": "Oltava suurempi kuin matala hinta"
+      "low_not_below_high": "Oltava suurempi kuin matala hinta",
+      "main_needed": "Päämittari on aina yksi. Muuttaaksesi tätä valitse toinen mittari päämittariksi sen omista asetuksista."
     },
     "abort": {
       "no_meters": "Mikään tämän keskittimen takana oleva mittari ei tunnista laitteita: vain 3-vaiheiset mittarit tunnistavat. Keskittimen on oltava yhteydessä."
@@ -623,7 +624,11 @@
     },
     "learning_moved": {
       "title": "Laitteiden tunnistus siirtyi mittariin: {title}",
-      "description": "Laitteiden tunnistus on nyt osa jokaista Cozify HANia ja Cozify HUBin takana olevia 3-vaiheisia mittareita, mittarin omalla laitteella, ja käynnistyy itsestään. Erillinen laitteiden tunnistuksen merkintä {title} poistettiin. Sen asetukset ovat mittarin kohdassa Määritä → Laitteiden tunnistus. Tämä ilmoitus poistuu seuraavassa uudelleenkäynnistyksessä."
+      "description": "Laitteiden tunnistus on nyt osa jokaista Cozify HANia ja Cozify HUBin takana olevia 3-vaiheisia mittareita, mittarin omalla laitteella, ja käynnistyy itsestään. Erillinen laitteiden tunnistuksen merkintä {title} poistettiin; sen oppima, nimetyt laitteet entiteetti-id:ineen ja asetukset siirtyivät mittarille. Asetukset ovat mittarin kohdassa Määritä → Laitteiden tunnistus. Tämä ilmoitus poistuu seuraavassa uudelleenkäynnistyksessä."
+    },
+    "learning_ended": {
+      "title": "Laitteiden tunnistuksen merkintä poistettiin: {title}",
+      "description": "Laitteiden tunnistus on nyt osa jokaista Cozify HANia ja Cozify HUBin takana olevia 3-vaiheisia mittareita. Laitteiden tunnistuksen merkintä {title} poistettiin: sen mittari on poissa, tai se on HUBin takana oleva mittari ilman vaihekohtaista tehoa, joka ei opi itsestään. Jos haluat silti tunnistuksen, lisää se kohdassa Lisää integraatio → Cozify → Muun mittarin laitteiden tunnistus. Tämä ilmoitus poistuu seuraavassa uudelleenkäynnistyksessä."
     }
   },
   "selector": {

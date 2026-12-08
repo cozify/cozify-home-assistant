@@ -430,7 +430,8 @@
     "error": {
       "invalid_number": "Write a number, for example 2.5 or 2,5",
       "invalid_date": "Write the date as day.month, for example 1.11",
-      "low_not_below_high": "Must be higher than the low price"
+      "low_not_below_high": "Must be higher than the low price",
+      "main_needed": "There is always one main meter. To change this one, choose another meter as the main meter in that meter's options."
     },
     "abort": {
       "no_meters": "No meter behind this hub learns appliances: only 3-phase meters do. The hub must be connected."
@@ -623,7 +624,11 @@
     },
     "learning_moved": {
       "title": "Appliance learning moved to the meter: {title}",
-      "description": "Appliance learning is now part of every Cozify HAN and of the 3-phase meters behind a Cozify HUB, on the meter's own device, and starts by itself. The separate appliance learning entry {title} was removed. Its settings are under Configure → Appliance learning of the meter. This notice goes away at the next restart."
+      "description": "Appliance learning is now part of every Cozify HAN and of the 3-phase meters behind a Cozify HUB, on the meter's own device, and starts by itself. The separate appliance learning entry {title} was removed; what it learned, its named appliances with their entity ids and its settings came along to the meter. The settings are under Configure → Appliance learning of the meter. This notice goes away at the next restart."
+    },
+    "learning_ended": {
+      "title": "Appliance learning entry removed: {title}",
+      "description": "Appliance learning is now part of every Cozify HAN and of the 3-phase meters behind a Cozify HUB. The appliance learning entry {title} was removed: its meter is gone, or it is a meter behind a hub without power per phase, which does not learn by itself. To learn it anyway, add it with Add integration → Cozify → Appliance learning of another meter. This notice goes away at the next restart."
     }
   },
   "selector": {

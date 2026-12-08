@@ -9,7 +9,7 @@ learning is nilm/ and nilm_runtime.py, and the entities show what it found.
 """
 from __future__ import annotations
 
-from homeassistant.config_entries import ConfigEntry
+from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryNotReady
 from homeassistant.helpers import issue_registry as ir
@@ -26,7 +26,7 @@ type EnergyConfigEntry = ConfigEntry[Learning | None]
 
 async def async_setup_entry(hass: HomeAssistant, entry: EnergyConfigEntry) -> bool:
     if entry.data.get(SOURCE) in (SOURCE_HAN, SOURCE_HUB):
-        return _retire(hass, entry)
+        return await _retire(hass, entry)
     meter = resolve(hass, entry.data)
     if meter is None:
         # e.g. sensors of an integration that has not started yet: Home Assistant tries again later
@@ -40,13 +40,20 @@ async def async_setup_entry(hass: HomeAssistant, entry: EnergyConfigEntry) -> bo
     return True
 
 
-def _retire(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+async def _retire(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """An appliance learning entry of a Cozify HAN or a meter behind a Cozify HUB, made before learning became
-    part of those entries (1.0.0 release candidates): it is removed, and a notice says where the learning is
-    now. Nothing is set up for it, so there is nothing to unload."""
+    part of those entries (1.0.0 release candidates): what it learned goes to the meter's own learning
+    (takeover.async_adopt; done already when the meter was set up first), the entry is removed, and a notice
+    says where the learning is now. Nothing is set up for it, so there is nothing to unload."""
+    from .takeover import async_adopt, rc_target
+
     entry.runtime_data = None
+    target = rc_target(hass, entry)
+    if target is not None and target[0].state is not ConfigEntryState.LOADED:
+        await async_adopt(hass, entry)
+    key = "learning_moved" if target is not None else "learning_ended"
     ir.async_create_issue(hass, DOMAIN, f"learning_moved_{entry.entry_id}", is_fixable=False, is_persistent=False,
-                          severity=ir.IssueSeverity.WARNING, translation_key="learning_moved",
+                          severity=ir.IssueSeverity.WARNING, translation_key=key,
                           translation_placeholders={"title": entry.title})
     hass.async_create_task(hass.config_entries.async_remove(entry.entry_id), eager_start=False)
     return True

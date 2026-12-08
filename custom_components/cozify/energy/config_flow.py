@@ -223,16 +223,23 @@ class LearningOptions:
     async def async_step_learning_role(self, user_input=None):
         """On or off, and what the meter measures: the whole connection (the main meter), a group circuit
         (subtracted from the main meter) or the whole connection again (compared with the main meter)."""
-        from .learning import ENABLED, ROLE, ROLES, async_set_role, role_of
+        from .learning import ENABLED, ROLE, ROLE_MAIN, ROLES, async_set_role, role_of
 
         learning = self._learning()
+        errors: dict[str, str] = {}
+        role = role_of(self.hass, learning.key)
         if user_input is not None:
-            options = async_set_role(self.hass, learning, user_input[ROLE])
-            return self.async_create_entry(title="", data=learning.host_options(
-                {ENABLED: bool(user_input.get(ENABLED, True))}, options))
-        return self.async_show_form(step_id="learning_role", data_schema=vol.Schema({
+            if role == ROLE_MAIN and user_input[ROLE] != ROLE_MAIN:
+                # there is always one main meter: another meter is made the main meter instead
+                errors[ROLE] = "main_needed"
+                role = user_input[ROLE]
+            else:
+                options = async_set_role(self.hass, learning, user_input[ROLE])
+                return self.async_create_entry(title="", data=learning.host_options(
+                    {ENABLED: bool(user_input.get(ENABLED, True))}, options))
+        return self.async_show_form(step_id="learning_role", errors=errors, data_schema=vol.Schema({
             vol.Optional(ENABLED, default=learning.enabled): selector.BooleanSelector(),
-            vol.Required(ROLE, default=role_of(self.hass, learning.key)): selector.SelectSelector(
+            vol.Required(ROLE, default=role): selector.SelectSelector(
                 selector.SelectSelectorConfig(options=list(ROLES), translation_key=ROLE,
                                               mode=selector.SelectSelectorMode.LIST)),
         }), description_placeholders={"meter": learning.title})

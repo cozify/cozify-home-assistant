@@ -251,3 +251,159 @@ async def test_a_group_circuit_of_one_total_power_is_not_subtracted(hass):
             meter=SimpleNamespace(phases=1)))}
     adjust = layer._subtract_groups(hass, "main")
     assert adjust([1000.0, 1000.0, 1000.0], None) == ([1000.0, 1000.0, 1000.0], None)
+
+
+# --- an appliance learning entry of a release candidate ---------------------------------------------------
+
+RC_ID = "rc_learning"
+RC_ENTITIES = {("sensor", "nilm_status"): "sensor.cozify_han_appliance_learning_status",
+               ("select", "nilm_pick"): "select.cozify_han_event_to_name",
+               ("binary_sensor", "appliance_sauna"): "binary_sensor.cozify_han_sauna"}
+
+
+def _rc_entry(hass, tmp_path, data, options=None):
+    """A 1.0.0 release candidate's learning entry, its entities and its database, as an update leaves them."""
+    from custom_components.cozify.energy.nilm.signatures import Cycle
+    from custom_components.cozify.energy.nilm.store import Store
+
+    old = MockConfigEntry(domain=DOMAIN, entry_id=RC_ID, title="Appliance learning",
+                          data={"kind": "energy", **data},
+                          options={"household_heating": "electric", "setup_done": True, **(options or {})})
+    old.add_to_hass(hass)
+    dev = dr.async_get(hass).async_get_or_create(config_entry_id=RC_ID, identifiers={(DOMAIN, f"energy_{RC_ID}")})
+    reg = er.async_get(hass)
+    for (domain, suffix), entity_id in RC_ENTITIES.items():
+        reg.async_get_or_create(domain, DOMAIN, f"{RC_ID}_{suffix}", config_entry=old, device_id=dev.id,
+                                suggested_object_id=entity_id.split(".", 1)[1])
+    db = tmp_path / ".storage" / f"cozify_appliances_{RC_ID}.db"
+    db.parent.mkdir(parents=True, exist_ok=True)
+    store = Store(db)
+    store.add_cycle(Cycle(1000.0, 2000.0, [2000.0, 2000.0, 2000.0]), label="Sauna", label_src="user", status="labeled")
+    store.close()
+    return old
+
+
+def _labels(learning):
+    return [tuple(r) for r in learning.nilm.store.db.execute("SELECT label FROM cycles")]
+
+
+@pytest.mark.parametrize("meter_first", [True, False])
+async def test_a_release_candidate_s_han_learning_comes_to_the_han(hass, mock_han, tmp_path, meter_first):  # noqa: F811
+    """What the release candidate's entry learned (database, entities with their ids, settings) comes to the
+    HAN's own learning, whichever of the two is set up first; the old entry is removed with a notice."""
+    from homeassistant.const import CONF_HOST
+    from homeassistant.helpers import issue_registry as ir
+
+    hass.config.config_dir = str(tmp_path)
+    mock_han()
+    han = MockConfigEntry(domain=DOMAIN, data={"kind": "han", CONF_HOST: HOST}, entry_id="han_entry",
+                          options={"prefer_sse": False})
+    han.add_to_hass(hass)
+    # the HAN's device, as the release candidate left it
+    dr.async_get(hass).async_get_or_create(config_entry_id="han_entry", identifiers={(DOMAIN, HAN_INFO["uuid"])},
+                                           name=f"Cozify HAN {HAN_INFO['serial']}")
+    old = _rc_entry(hass, tmp_path, {"source": "han", "meter_entry": "han_entry"})
+    for entry in (han, old) if meter_first else (old, han):
+        if hass.config_entries.async_get_entry(entry.entry_id) is not None and entry.state is ConfigEntryState.NOT_LOADED:
+            await hass.config_entries.async_setup(entry.entry_id)     # the first sets up both
+            await hass.async_block_till_done()
+    assert hass.config_entries.async_get_entry(RC_ID) is None
+    issue = ir.async_get(hass).async_get_issue(DOMAIN, f"learning_moved_{RC_ID}")
+    assert issue is not None and issue.translation_key == "learning_moved"
+    learning = layer.get(hass, han.entry_id)
+    assert learning.nilm.store.path.endswith("cozify_appliances_han_entry.db") and _labels(learning) == [("Sauna",)]
+    reg = er.async_get(hass)
+    device, = dr.async_entries_for_config_entry(dr.async_get(hass), han.entry_id)
+    for (domain, suffix), entity_id in RC_ENTITIES.items():
+        e = reg.async_get(entity_id)
+        assert e.config_entry_id == han.entry_id and e.unique_id == f"han_entry_{suffix}", entity_id
+        assert e.device_id == device.id
+    assert all(reg.async_get(f"{entity_id}_2") is None for entity_id in RC_ENTITIES.values())   # no second copies
+    assert han.options["household_heating"] == "electric" and han.options["prefer_sse"] is False
+
+
+async def test_a_release_candidate_s_hub_meter_learning_comes_to_the_hub_meter(hass, hub_api, tmp_path):  # noqa: F811
+    hass.config.config_dir = str(tmp_path)
+    hub = await _hub(hass, hub_api)
+    assert await hass.config_entries.async_unload(hub.entry_id)
+    await hass.async_block_till_done()
+    # as a release candidate left it: the meter's readings, no learning of its own
+    for e in _learning_entities(hass, hub.entry_id):
+        er.async_get(hass).async_remove(e.entity_id)
+    (tmp_path / ".storage" / "cozify_appliances_hub_dev-3em.db").unlink()
+    old = _rc_entry(hass, tmp_path, {"source": "hub", "meter_entry": "hub_entry", "meter_device": "dev-3em"},
+                    {"appliance_learning": False})
+    await hass.config_entries.async_setup(hub.entry_id)
+    await hass.async_block_till_done()
+    await hass.config_entries.async_setup(old.entry_id)
+    await hass.async_block_till_done()
+    assert hass.config_entries.async_get_entry(RC_ID) is None
+    meter = hub.options["meters"]["dev-3em"]
+    assert meter["household_heating"] == "electric" and meter["learning"] is False      # it was off: stays off
+    e = er.async_get(hass).async_get(RC_ENTITIES[("select", "nilm_pick")])
+    assert e.config_entry_id == hub.entry_id and e.unique_id == "hub_dev-3em_nilm_pick"
+    assert e.device_id == layer.meter_device(hass, layer.get(hass, "hub_dev-3em")).id
+    assert not (tmp_path / ".storage" / f"cozify_appliances_{RC_ID}.db").exists()
+
+
+async def test_a_release_candidate_s_learning_of_a_meter_that_learns_no_more_is_removed(hass, tmp_path):
+    from homeassistant.helpers import issue_registry as ir
+
+    hass.config.config_dir = str(tmp_path)
+    old = _rc_entry(hass, tmp_path, {"source": "hub", "meter_entry": "gone", "meter_device": "dev-1"})
+    await hass.config_entries.async_setup(old.entry_id)
+    await hass.async_block_till_done()
+    assert hass.config_entries.async_get_entry(RC_ID) is None
+    issue = ir.async_get(hass).async_get_issue(DOMAIN, f"learning_moved_{RC_ID}")
+    assert issue is not None and issue.translation_key == "learning_ended"
+
+
+async def test_a_reader_behind_the_hub_learns_until_it_is_set_up_as_a_cozify_han(hass, hub_api, tmp_path):  # noqa: F811
+    """A HAN the hub reads learns as a meter behind the hub until the same HAN is a Cozify HAN entry: then the
+    HAN entry learns it, and the hub does not subtract the whole connection from it."""
+    from .hub.test_han_link import HAN_READER, HAN_UUID, SERIAL
+
+    hass.config.config_dir = str(tmp_path)
+    hub_api["get_devices"].return_value = {**DEVICES, "dev-han": HAN_READER}
+    hub = MockConfigEntry(domain=DOMAIN, unique_id=HUB_ID, data=entry_data(), entry_id="hub_entry")
+    hub.add_to_hass(hass)
+    await hass.config_entries.async_setup(hub.entry_id)
+    await hass.async_block_till_done()
+    assert layer.roles(hass) == {"hub_dev-han": "main"}
+    # the same reader set up as a Cozify HAN (not on the network here: only its entry and device)
+    han = MockConfigEntry(domain=DOMAIN, unique_id=HAN_UUID, data={"kind": "han", "host": "192.0.2.80"},
+                          options={"learning": False})
+    han.add_to_hass(hass)
+    dr.async_get(hass).async_get_or_create(config_entry_id=han.entry_id, identifiers={(DOMAIN, HAN_UUID)},
+                                           name="Cozify HAN", serial_number=SERIAL)
+    await hass.async_block_till_done()
+    assert layer.get(hass, "hub_dev-han") is None
+    assert "hub_dev-han" not in layer.roles(hass)
+
+
+async def test_a_group_circuit_s_own_readings_are_what_the_main_meter_subtracts(hass, mock_han, hub_api, tmp_path):  # noqa: F811
+    """The group circuit's readings come from its own meter, through its live source: each update of the hub."""
+    mock_han()
+    han = await setup_han(hass, {"prefer_sse": False}, tmp_path)
+    hub = await _hub(hass, hub_api)
+    group, main = layer.get(hass, "hub_dev-3em"), layer.get(hass, han.entry_id)
+    state = {**METER_3EM["state"], "phaseP": [150, 250, 350]}
+    hub_api["get_devices"].return_value = {**DEVICES, "dev-3em": {**METER_3EM, "state": state}}
+    group.live.last = 0.0                   # the next reading is taken at once
+    await hub.runtime_data.async_refresh()
+    await hass.async_block_till_done()
+    assert group.live.latest is not None and group.live.latest[1] == [150.0, 250.0, 350.0]
+    assert main.live._adjust([1000.0, 1000.0, 1000.0], None) == ([850.0, 750.0, 650.0], None)
+
+
+async def test_the_main_meter_stays_until_another_is_chosen(hass, mock_han, tmp_path):  # noqa: F811
+    mock_han()
+    han = await setup_han(hass, {"prefer_sse": False}, tmp_path)
+    result = await hass.config_entries.options.async_init(han.entry_id)
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "learning_menu"})
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "learning_role"})
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"learning_role": "group"})
+    assert result["type"] == "form" and result["errors"] == {"learning_role": "main_needed"}
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"learning_role": "main",
+                                                                                   "learning": True})
+    assert result["type"] == "create_entry" and layer.roles(hass) == {han.entry_id: "main"}

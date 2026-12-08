@@ -65,8 +65,11 @@ making a release. Contributors' guidelines are in `.github/CONTRIBUTING.md`.
   takes its learning over at setup (`moved_from`): the learning options come with `import_entry`, the
   database moves to the HAN entry's name, and the learning entities move with their entity ids, the
   unique ids becoming `{HAN entry id}_<same suffix>`. While the old entry still learns, setup raises
-  `ConfigEntryNotReady`. Learning entries of a HAN or hub meter from the 1.0.0 release candidates are
-  removed at setup with a (non-persistent) repair notice, `learning_moved`.
+  `ConfigEntryNotReady`. Learning entries of a HAN or hub meter from the 1.0.0 release candidates
+  (kind `energy`, source `han`/`hub`) give their database, entities (entity ids kept) and options to the
+  meter's learning (`async_adopt`, at the meter's setup before its learning starts, or at the old entry's,
+  whichever is first) and are removed with a non-persistent notice (`learning_moved`; `learning_ended`
+  when the meter learns no more).
 - **The meter of appliance learning is other entities** (`energy/source.py`). `resolve()` turns an
   entry's data into a `Meter`: L1-L3 power (or one total), export, reactive, total, energy counter and
   price.

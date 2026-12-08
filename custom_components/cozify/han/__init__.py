@@ -26,6 +26,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: HanConfigEntry) -> bool:
     # ... and what a Cozify HAN 1.1 learned, before anything opens the learning's database
     from ..energy.takeover import async_take_over as async_take_over_learning
     await async_take_over_learning(hass, entry)
+    # ... and what a release candidate's appliance learning entry learned for this HAN
+    from ..energy.takeover import async_adopt_all
+    await async_adopt_all(hass, entry)
     # Read the HAN first: if it does not answer, Home Assistant retries the setup later
     entry.runtime_data = await async_setup_han(hass, entry)
     # Reloads only when the options change (compared with the options the entry was loaded with)

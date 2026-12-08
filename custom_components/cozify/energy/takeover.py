@@ -114,3 +114,97 @@ async def async_take_over(hass: HomeAssistant, entry) -> None:
             finish_device(hass, dev, new)
     if moved:
         _LOGGER.info("Took over %s appliance learning entities from Cozify HAN", moved)
+
+
+# --- appliance learning entries of the 1.0.0 release candidates --------------------------------------
+#
+# A release candidate learned a Cozify HAN or a meter behind a hub in an appliance learning entry of its own
+# (kind energy, source han or hub). That meter learns by itself now: the entry's database, entities (with
+# their entity ids) and options go to the meter's own learning, `{key}_<same suffix>`, before that learning
+# starts. It runs at the meter's setup and at the old entry's, whichever comes first; the old entry is then
+# removed (energy/__init__.py).
+
+def rc_target(hass: HomeAssistant, old) -> tuple | None:
+    """The host entry and learning key an old entry's learning goes to; None when the meter learns no more
+    (its entry gone, or a hub meter that is not a 3-phase meter)."""
+    from .const import KIND, KIND_HAN, KIND_HUB, METER_DEVICE, METER_ENTRY, SOURCE, SOURCE_HAN, SOURCE_HUB
+
+    host = hass.config_entries.async_get_entry(old.data.get(METER_ENTRY) or "")
+    if host is None or host.domain != DOMAIN:
+        return None
+    source, kind = old.data.get(SOURCE), host.data.get(KIND)
+    if source == SOURCE_HAN and kind == KIND_HAN:
+        return host, host.entry_id
+    device_id = old.data.get(METER_DEVICE)
+    reg = er.async_get(hass)
+    if source == SOURCE_HUB and kind == KIND_HUB and device_id and all(
+            reg.async_get_entity_id("sensor", DOMAIN, f"hub_{device_id}_phase_power_{i}") for i in (1, 2, 3)):
+        return host, f"hub_{device_id}"
+    return None
+
+
+def rc_entries(hass: HomeAssistant, host) -> list:
+    """The release candidates' learning entries of a host entry's meters."""
+    from .const import KIND, KIND_ENERGY, METER_ENTRY, SOURCE, SOURCE_HAN, SOURCE_HUB
+
+    return [e for e in hass.config_entries.async_entries(DOMAIN)
+            if e.data.get(KIND) == KIND_ENERGY and e.data.get(SOURCE) in (SOURCE_HAN, SOURCE_HUB)
+            and e.data.get(METER_ENTRY) == host.entry_id]
+
+
+def _meter_device_id(hass: HomeAssistant, host, key: str) -> str | None:
+    """The meter's device, which the learning's entities are on: the HAN's (a HAN entry has one device), or
+    the hub meter's."""
+    devices = dr.async_entries_for_config_entry(dr.async_get(hass), host.entry_id)
+    if key == host.entry_id:
+        return devices[0].id if len(devices) == 1 else None
+    from ..hub.han_link import hub_identifier
+    wanted = (DOMAIN, hub_identifier(key[len("hub_"):]))
+    return next((d.id for d in devices if wanted in d.identifiers), None)
+
+
+async def async_adopt(hass: HomeAssistant, old) -> bool:
+    """Bring an old learning entry's database, entities and options to its meter's learning (idempotent).
+    True when there was a meter to bring them to."""
+    from .learning import ENABLED, METERS
+    from .nilm_runtime import db_path
+
+    target = rc_target(hass, old)
+    if target is None:
+        return False
+    host, key = target
+    moved = await hass.async_add_executor_job(move_db, [db_path(hass, old.entry_id)], db_path(hass, key)) is not None
+    reg = er.async_get(hass)
+    prefix = f"{old.entry_id}_"
+    for e in er.async_entries_for_config_entry(reg, old.entry_id):
+        suffix = (e.unique_id or "")[len(prefix):] if (e.unique_id or "").startswith(prefix) else ""
+        if not suffix.startswith(LEARNING_PREFIXES):
+            continue
+        new_id = f"{key}_{suffix}"
+        if reg.async_get_entity_id(e.domain, DOMAIN, new_id) is not None:
+            continue                # made by the meter's learning already
+        reg.async_update_entity(e.entity_id, config_entry_id=host.entry_id, new_unique_id=new_id,
+                                device_id=_meter_device_id(hass, host, key))
+        moved = True
+    if moved:
+        # the learning's options come along; the meter's own (and anything set there already) win
+        learned = {k: v for k, v in old.options.items() if k not in ("appliance_learning", "guide_done")}
+        if old.options.get("appliance_learning") is False:
+            learned[ENABLED] = False
+        options = dict(host.options)
+        if key == host.entry_id:
+            options = {**learned, **options}
+        else:
+            meters = dict(options.get(METERS) or {})
+            device_id = key[len("hub_"):]
+            meters[device_id] = {**learned, **(meters.get(device_id) or {})}
+            options[METERS] = meters
+        hass.config_entries.async_update_entry(host, options=options)
+        _LOGGER.info("The appliance learning of %s moved to the meter's own learning", old.title)
+    return True
+
+
+async def async_adopt_all(hass: HomeAssistant, host) -> None:
+    """At a meter's setup, before its learning starts: what release candidates' entries learned for it."""
+    for old in rc_entries(hass, host):
+        await async_adopt(hass, old)

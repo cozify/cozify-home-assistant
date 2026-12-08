@@ -63,6 +63,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: CozifyHubConfigEntry) ->
     """Set up a Cozify HUB."""
     # the registry entries of an imported Cozify HUB move here before anything creates entities
     await async_take_over(hass, entry)
+    # ... and what release candidates' appliance learning entries learned for its meters
+    from ..energy.takeover import async_adopt_all
+    await async_adopt_all(hass, entry)
     await _renew_session_first(hass, entry)  # an expired key renewed before the hub is asked with it
     session = async_get_clientsession(hass)
     connection_mode = entry.data.get(CONF_CONNECTION_MODE, CONNECTION_MODE_LOCAL)
