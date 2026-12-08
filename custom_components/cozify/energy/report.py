@@ -20,8 +20,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.util import dt as dt_util
 
-from ..common import entries
-from .const import DOMAIN, KIND_ENERGY, SOURCE
+from .const import DOMAIN, SOURCE
 from .naming import runtime_of as nilm_for
 from .source import watts
 
@@ -131,7 +130,9 @@ def _learning(hass: HomeAssistant, entry, since: float, limit: int, alias, names
 
 
 async def async_build(hass: HomeAssistant, entry, area: str, when: str, text: str, names: bool) -> dict:
-    """The mail and the file for one report: {subject, body, mailto, file_url, fits}."""
+    """The mail and the file for one report: {subject, body, mailto, file_url, fits}. entry: the learning."""
+    from .learning import registered
+
     from homeassistant.components.http.auth import async_sign_path
     from homeassistant.const import __version__ as ha_version
     from homeassistant.loader import async_get_integration
@@ -160,7 +161,7 @@ async def async_build(hass: HomeAssistant, entry, area: str, when: str, text: st
     issues = sorted({i.translation_key or i.issue_id.split("_")[0]
                      for (domain, _), i in ir.async_get(hass).issues.items() if domain == DOMAIN and i.active})
     common = {"meter": _sensors(hass, entry), "options": _options(entry.options), "issues": issues, "log": log,
-              "meters_configured": len(entries(hass, KIND_ENERGY))}
+              "meters_configured": len(registered(hass))}
 
     async def data(limit: int) -> dict:
         learning = await hass.async_add_executor_job(_learning, hass, entry, since, limit, alias, names)

@@ -76,6 +76,9 @@ def han_title(info: dict[str, Any] | None) -> str:
     return f"Cozify HAN {serial}" if serial else "Cozify HAN"
 
 
+from ..energy.config_flow import LearningOptions  # noqa: E402 - after han_title, which energy imports nothing of
+
+
 class HanFlow:
     """The config flow steps of a Cozify HAN (mixed into the integration's config flow)."""
 
@@ -202,8 +205,8 @@ class HanFlow:
             vol.Required(CONF_HOST, default=entry.data.get(CONF_HOST, "")): str}))
 
 
-class HanOptionsFlow(config_entries.OptionsFlow):
-    """Changing the integration's options."""
+class HanOptionsFlow(LearningOptions, config_entries.OptionsFlow):
+    """Changing the HAN's options, and those of its appliance learning (LearningOptions)."""
 
     def __init__(self) -> None:
         """Start the options flow."""
@@ -214,7 +217,13 @@ class HanOptionsFlow(config_entries.OptionsFlow):
         """Choose what to change: the integration itself, or price and tariffs."""
         from .report import PROBLEM_REPORT
         return self.async_show_menu(step_id="init", menu_options=[
-            "general", "pricing", *(["han_report"] if PROBLEM_REPORT else [])])
+            "general", "pricing", "learning_menu", *(["han_report"] if PROBLEM_REPORT else [])])
+
+    async def async_step_learning_menu(self, user_input=None):
+        """The appliance learning of this HAN."""
+        from ..energy.learning import han_learning
+        self._chosen = han_learning(self.config_entry)
+        return self._learning_menu("learning_menu")
 
     async def async_step_han_report(self, user_input=None):
         """Report a problem: what it is about and what happened, in the user's own words."""

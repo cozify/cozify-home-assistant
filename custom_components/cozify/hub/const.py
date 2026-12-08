@@ -40,7 +40,7 @@ CONF_EMAIL = "email"
 CONF_CLOUD_URL = "cloud_url"  # the cloud whose relay last answered for a remote hub
 CONF_HUB_VERSION = "hub_version"  # firmware version the hub last reported, e.g. 1.14.12.20
 
-# Platforms
+# Platforms: the hub's devices', and the ones only the appliance learning of its meters has (select, text, button)
 PLATFORMS = [
     "binary_sensor",
     "climate",
@@ -51,6 +51,9 @@ PLATFORMS = [
     "sensor",
     "switch",
     "valve",
+    "select",
+    "text",
+    "button",
 ]
 
 # Capability → platform mapping

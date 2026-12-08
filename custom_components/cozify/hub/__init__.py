@@ -1,4 +1,8 @@
-"""A Cozify HUB entry (kind "hub"): an ION, ZEN or DIN hub on the local network and the devices behind it."""
+"""A Cozify HUB entry (kind "hub"): an ION, ZEN or DIN hub on the local network and the devices behind it.
+
+Every 3-phase meter behind the hub learns appliances (../energy/learning.py), on by default: the learning's
+entities are on the meter's device, and its options are the entry's `options["meters"][device id]`.
+"""
 from __future__ import annotations
 
 import asyncio
@@ -115,7 +119,20 @@ async def async_setup_entry(hass: HomeAssistant, entry: CozifyHubConfigEntry) ->
     if connection_mode == CONNECTION_MODE_CLOUD:
         _search_local_periodically(hass, entry)
     _keep_session_periodically(hass, entry)
+    # appliance learning of the meters behind the hub, after their own entities exist
+    from ..energy.learning import async_start_all, hub_learnings
+    coordinator.options = dict(entry.options)
+    entry.async_on_unload(entry.add_update_listener(_options_changed))
+    await async_start_all(hass, entry, hub_learnings(entry))
     return True
+
+
+async def _options_changed(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """New options (the learning of a meter): start again. The sign-in renewed in the data must not."""
+    coordinator = getattr(entry, "runtime_data", None)
+    if coordinator is not None and getattr(coordinator, "options", None) == dict(entry.options):
+        return
+    hass.config_entries.async_schedule_reload(entry.entry_id)
 
 
 async def _renew_session_first(hass: HomeAssistant, entry: ConfigEntry) -> None:
@@ -264,6 +281,8 @@ def _remove_entities_no_longer_made(hass: HomeAssistant, entry: ConfigEntry, coo
     for entity in er.async_entries_for_config_entry(ent_reg, entry.entry_id):
         if entity.disabled_by:
             continue  # a disabled entity has no state either way; leave it to the user
+        if "_nilm_" in (entity.unique_id or "") or "_appliance_" in (entity.unique_id or ""):
+            continue  # appliance learning's: added after this, and not at all while the learning is off
         state = hass.states.get(entity.entity_id)
         if state is not None and not state.attributes.get("restored"):
             continue  # made in this setup
@@ -275,8 +294,11 @@ def _remove_entities_no_longer_made(hass: HomeAssistant, entry: ConfigEntry, coo
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """A removed hub leaves no relay issue behind (an entry waiting to set up is removed without unloading)."""
+    """A removed hub leaves no relay issue behind (an entry waiting to set up is removed without unloading), and
+    the main meter may now be another one."""
+    from ..energy.learning import async_check_roles
     async_clear_refusal(hass, entry)
+    async_check_roles(hass)
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: CozifyHubConfigEntry) -> bool:

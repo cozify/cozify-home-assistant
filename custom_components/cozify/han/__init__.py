@@ -2,8 +2,8 @@
 
 One entry is one HAN. The HAN is identified by the uuid in its own /han answer (identity.py); readings
 come from polling and, on firmware that has it, the live stream (stream.py) through one coordinator
-(coordinator.py). Appliance learning is not part of a HAN entry: it is an entry of its own (kind "energy")
-that can read this one's coordinator.
+(coordinator.py). Every HAN learns appliances from its readings (../energy/learning.py), on by default: the
+learning's entities are on the HAN's device, and its options are among the entry's.
 """
 from __future__ import annotations
 
@@ -14,12 +14,18 @@ from ..takeover import async_take_over
 from .coordinator import HanConfigEntry, async_setup_han
 from .dashboard import async_setup_dashboard
 
-PLATFORMS = ["sensor", "binary_sensor", "select"]
+from ..energy.learning import PLATFORMS as LEARNING_PLATFORMS
+
+# the HAN's own platforms first, then the ones only its appliance learning has
+PLATFORMS = list(dict.fromkeys(["sensor", "binary_sensor", "select", *LEARNING_PLATFORMS]))
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: HanConfigEntry) -> bool:
     # the registry entries of an imported Cozify HAN move here before anything creates entities
     await async_take_over(hass, entry)
+    # ... and what a Cozify HAN 1.1 learned, before anything opens the learning's database
+    from ..energy.takeover import async_take_over as async_take_over_learning
+    await async_take_over_learning(hass, entry)
     # Read the HAN first: if it does not answer, Home Assistant retries the setup later
     entry.runtime_data = await async_setup_han(hass, entry)
     # Reloads only when the options change (compared with the options the entry was loaded with)
@@ -32,6 +38,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: HanConfigEntry) -> bool:
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     await async_setup_dashboard(hass)
+    # appliance learning, after the HAN's own entities exist (it finds the meter by them)
+    from ..energy.learning import async_start_all, han_learning
+    await async_start_all(hass, entry, [han_learning(entry)])
     return True
 
 
@@ -45,4 +54,11 @@ async def update_listener(hass: HomeAssistant, entry: ConfigEntry) -> None:
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    """The platforms first; the appliance learning stops after that."""
     return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """A HAN gone: the main meter may now be another one."""
+    from ..energy.learning import async_check_roles
+    async_check_roles(hass)

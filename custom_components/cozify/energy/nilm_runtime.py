@@ -21,8 +21,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.event import async_call_later, async_track_state_change_event, async_track_time_interval
 from homeassistant.util import dt as dt_util, slugify
 
-from ..common import entries
-from .const import DEFAULT_HISTORY_STEP, DOMAIN, HISTORY_STEP, KIND, KIND_ENERGY, KIND_HUB
+from .const import DEFAULT_HISTORY_STEP, DOMAIN, HISTORY_STEP, KIND, KIND_HUB
 from .nilm import Library, Model, NilmEngine, Store
 from .nilm.categories import guess_category
 from .nilm.engine import BIG_W
@@ -53,10 +52,21 @@ EXCLUDED_PLATFORMS = {
 
 
 def _is_load(hass: HomeAssistant, e: er.RegistryEntry) -> bool:
-    """This integration's own entities: a device behind a Cozify HUB can be a load; a Cozify HAN (a meter)
-    and the learning's own entities never are."""
+    """This integration's own entities: a device behind a Cozify HUB can be a load; a Cozify HAN (a meter), a
+    3-phase meter behind a hub (a learning meter of its own) and the learnings' own entities never are."""
     entry = hass.config_entries.async_get_entry(e.config_entry_id) if e.config_entry_id else None
-    return entry is not None and entry.data.get(KIND) == KIND_HUB
+    if entry is None or entry.data.get(KIND) != KIND_HUB:
+        return False
+    uid = e.unique_id or ""
+    if "_nilm_" in uid or "_appliance_" in uid:
+        return False
+    if e.device_id:
+        reg = er.async_get(hass)
+        keys = {x.unique_id or "" for x in er.async_entries_for_device(reg, e.device_id,
+                                                                        include_disabled_entities=True)}
+        if all(any(k.endswith(f"_phase_power_{i}") for k in keys) for i in (1, 2, 3)):
+            return False
+    return True
 
 
 # Other integrations showing a Cozify HAN (this one or another) are meters, not loads.
@@ -124,10 +134,11 @@ def _now() -> float:
 
 SERVICE_LABEL = vol.Schema({
     vol.Required("cycle_id"): vol.Coerce(int),
+    vol.Optional("entry_id"): cv.string,
     vol.Required("name"): str,
     vol.Optional("category", default="other"): str,
 })
-SERVICE_IGNORE = vol.Schema({vol.Required("cycle_id"): vol.Coerce(int)})
+SERVICE_IGNORE = vol.Schema({vol.Required("cycle_id"): vol.Coerce(int), vol.Optional("entry_id"): cv.string})
 SERVICE_HISTORY = vol.Schema({
     vol.Optional("days", default=7): vol.All(vol.Coerce(int), vol.Range(min=1, max=30)),
     vol.Optional("entry_id"): cv.string,
@@ -136,6 +147,7 @@ SERVICE_HISTORY = vol.Schema({
 
 
 SERVICE_EXPORT = vol.Schema({
+    vol.Optional("entry_id"): cv.string,
     vol.Optional("days"): vol.All(vol.Coerce(int), vol.Range(min=1, max=3650)),
     vol.Optional("offset", default=0): vol.All(vol.Coerce(int), vol.Range(min=0)),
     vol.Optional("limit", default=500): vol.All(vol.Coerce(int), vol.Range(min=1, max=2000)),
@@ -1028,7 +1040,7 @@ class NilmRuntime:
         reg = er.async_get(self.hass)
         have = {slugify(n) for n in self.appliances()}
         mark = f"{self.entry.entry_id}_appliance_"
-        for e in er.async_entries_for_config_entry(reg, self.entry.entry_id):
+        for e in er.async_entries_for_config_entry(reg, getattr(self.entry, "host_id", self.entry.entry_id)):
             if e.domain == "binary_sensor" and (e.unique_id or "").startswith(mark) \
                     and e.unique_id[len(mark):] not in have:
                 reg.async_remove(e.entity_id)
@@ -1921,42 +1933,13 @@ def _load_model(path: str, fallback: str | None = None) -> Model | None:
     return None
 
 
-OWNER = "learning_owner"     # the entry whose runtime is running now (cleared when it stops)
-
-
 def db_path(hass: HomeAssistant, entry_id: str) -> str:
     """Each entry has its own learning database, so one can never clean up another's appliances."""
     return hass.config.path(f".storage/{DOMAIN}_appliances_{entry_id}.db")
 
 
-def learning_owner(hass: HomeAssistant) -> str | None:
-    """The one entry whose appliance learning runs: the oldest enabled one.
-
-    The actions and the dashboard address one runtime, so the choice must not move between entries on
-    its own: derived from the entries (kept in their order across restarts), never from which entry
-    happened to start first. Each entry keeps its own database (db_path), so a change of owner loses
-    nothing.
-    """
-    for e in entries(hass, KIND_ENERGY):
-        if e.disabled_by is None:
-            return e.entry_id
-    return None
-
-
-def release_nilm(hass: HomeAssistant, entry_id: str) -> None:
-    data = hass.data.get(DOMAIN, {})
-    if data.get(OWNER) == entry_id:
-        data.pop(OWNER, None)
-
-
 async def async_setup_nilm(hass: HomeAssistant, entry, meter: Meter) -> NilmRuntime | None:
-    data = hass.data.setdefault(DOMAIN, {})
-    owner = learning_owner(hass)
-    if owner != entry.entry_id or data.get(OWNER) not in (None, entry.entry_id):
-        _LOGGER.warning("Appliance learning runs for another meter. It works for one meter at a "
-                        "time for now, so it stays off for %s", entry.title)
-        return None
-    data[OWNER] = entry.entry_id
+    """Start the learning of one meter (entry: its learning.Learning); each has its own database."""
     store = rt = None
     try:
         path = db_path(hass, entry.entry_id)
@@ -1978,7 +1961,6 @@ async def async_setup_nilm(hass: HomeAssistant, entry, meter: Meter) -> NilmRunt
                 await hass.async_add_executor_job(store.close)
         except Exception:  # noqa: BLE001
             _LOGGER.debug("Cleaning up after the failed start failed too", exc_info=True)
-        release_nilm(hass, entry.entry_id)
         return None
     entry.runtime_data.nilm = rt
     return rt
@@ -1988,14 +1970,24 @@ def async_register_services(hass: HomeAssistant) -> None:
     """Register the appliance learning actions once, when the integration loads.
 
     The runtime is replaced every time an entry reloads (e.g. after changing options), so the actions
-    look it up at call time and refuse when learning is not on.
+    look it up at call time and refuse when learning is not on. Each meter learns on its own (cycle ids are
+    per meter): `entry_id` names the meter's learning (learning.py, its key); without it, the main meter's.
     """
-    def _runtime() -> NilmRuntime:
-        runtimes = [rt for e in hass.config_entries.async_loaded_entries(DOMAIN)
-                    if isinstance(rt := getattr(getattr(e, "runtime_data", None), "nilm", None), NilmRuntime)]
+    def _runtime(call: ServiceCall) -> NilmRuntime:
+        from .learning import get, registered
+
+        if key := call.data.get("entry_id"):
+            learning = get(hass, key)
+            rt = getattr(getattr(learning, "runtime_data", None), "nilm", None)
+            if not isinstance(rt, NilmRuntime):
+                # a dashboard names its meter: one whose learning is off must not start it on another
+                raise HomeAssistantError(translation_domain=DOMAIN, translation_key="other_entry")
+            return rt
+        runtimes = [rt for learning in registered(hass)
+                    if isinstance(rt := getattr(learning.runtime_data, "nilm", None), NilmRuntime)]
         if not runtimes:
             raise ServiceValidationError(translation_domain=DOMAIN, translation_key="not_running")
-        return runtimes[-1]
+        return runtimes[0]
 
     async def _cycle(cur: NilmRuntime, cycle_id: int) -> None:
         """An action on an event that does not exist must fail, not do nothing."""
@@ -2004,14 +1996,14 @@ def async_register_services(hass: HomeAssistant) -> None:
                                          translation_placeholders={"cycle_id": str(cycle_id)})
 
     async def _label(call: ServiceCall) -> None:
-        cur = _runtime()
+        cur = _runtime(call)
         await _cycle(cur, call.data["cycle_id"])
         await hass.async_add_executor_job(
             cur.engine.label, call.data["cycle_id"], call.data["name"], call.data["category"])
         await cur.async_appliances_changed()
 
     async def _ignore(call: ServiceCall) -> None:
-        cur = _runtime()
+        cur = _runtime(call)
         await _cycle(cur, call.data["cycle_id"])
         await hass.async_add_executor_job(cur.store.ignore, call.data["cycle_id"])
         await hass.async_add_executor_job(cur.refresh_stats)
@@ -2019,15 +2011,12 @@ def async_register_services(hass: HomeAssistant) -> None:
             ent.async_write_ha_state()
 
     async def _history(call: ServiceCall) -> ServiceResponse:
-        cur = _runtime()
-        # a dashboard names its entry: one generated before learning moved must not start it on another
-        if call.data.get("entry_id") not in (None, cur.entry.entry_id):
-            raise HomeAssistantError(translation_domain=DOMAIN, translation_key="other_entry")
+        cur = _runtime(call)
         return await cur.async_learn_from_history(
             call.data["days"], call.data.get("phase_entities"))
 
     async def _export(call: ServiceCall) -> ServiceResponse:
-        cur = _runtime()
+        cur = _runtime(call)
         days = call.data.get("days")
         since = _now() - days * 86400 if days else 0.0
         total, rows = await hass.async_add_executor_job(

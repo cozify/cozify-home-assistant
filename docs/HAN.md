@@ -14,6 +14,7 @@ Cozify HAN part of the [Cozify integration](../README.md): what it gives, how it
 - **Electricity Price:** The price currently in use by the HAN (the spot price when spot pricing is enabled on the device), including the known price slots.
 - **Price and cost:** The price you really pay (spot margin, transfer tariff, tax, monthly fees), the cost of today and this month, and a *Cheap Electricity Now* sensor. Set up under **Configure → Price and tariffs**.
 - **Ready-made dashboard:** Power, price, phases and consumption in a few clicks.
+- **Appliance learning:** The HAN learns which appliances use the electricity by itself, with its learning entities (and an *Appliance learning* switch) on the HAN's device. The first HAN is the main meter; a second HAN is a group circuit subtracted from it, or the whole connection again. See [Appliance learning](APPLIANCE_LEARNING.md).
 
 ## Setting it up
 
@@ -51,6 +52,8 @@ The address can be changed later with **Reconfigure** (⋮ on the entry); discov
 | **Winter season starts (day.month)** / **Winter season ends (day.month)** | 1.11 / 31.3 | The winter season, inclusive (seasonal). |
 | **Cheap hours per day** | 6 | *Cheap Electricity Now* is on during this many of the day's cheapest hours (1 to 23). |
 | **Price is low below (c/kWh)** / **Price is high from (c/kWh)** | 10 / 20 | The price colours of the dashboard; low must be below high. |
+
+**Appliance learning of this meter**: on or off, the meter's role (main meter, group circuit or the whole connection again), rooms, household and devices that help; see [Appliance learning options](APPLIANCE_LEARNING.md#options).
 
 **Report a problem**: **What is it about?**, **When did it happen?** and **What happened?**. The next page gives a finished mail to Cozify support and a report file; nothing is sent from Home Assistant.
 

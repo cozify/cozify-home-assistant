@@ -26,6 +26,13 @@ The hub itself gets a diagnostic sensor, **Connection**: *Local* (read on the lo
 
 A Cozify HAN that the hub also reads is shown once: when it is set up as a Cozify HAN too, the hub adds only its status entities to that HAN's device, hidden, and leaves the measurements to the Cozify HAN entry.
 
+**Appliance learning** comes with every three-phase meter behind the hub (a 3-phase energy meter, or a Cozify HAN
+the hub reads that is not set up as a Cozify HAN): its learning entities, among them an *Appliance learning*
+switch, are on the meter's device. With a Cozify HAN in Home Assistant the hub's meters are group circuits,
+subtracted from the HAN's readings; without one the first meter is the main meter. Plugs and relays that measure
+their own power are not learned; they help the learning name what it sees. See
+[Appliance learning](APPLIANCE_LEARNING.md#which-meters-learn-and-their-roles).
+
 ## Setting it up
 
 A hub on the same network as Home Assistant is found by itself: it shows up under **Settings → Devices &
@@ -67,7 +74,12 @@ different hub answers, the hub is not on the account you signed in with, or the 
 all of the account's hubs (try again). The integration gets the hub's key through the Cozify cloud and then
 talks to the hub directly on the local network, or through the Cozify cloud if you chose the remote connection.
 
-A Cozify HUB has no options.
+## Options
+
+**Settings → Devices & services → Cozify → Configure** on a Cozify HUB entry is the appliance learning of the
+three-phase meters behind the hub. With several meters it first asks which **Meter**; then the same menu as on
+a Cozify HAN: on or off and the meter's role, rooms, household, devices that help, and a problem report. A hub
+without a three-phase meter has nothing to configure.
 
 ## How it works
 

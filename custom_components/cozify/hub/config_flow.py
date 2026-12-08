@@ -10,11 +10,14 @@ import logging
 from typing import Any
 
 import voluptuous as vol
+from homeassistant import config_entries
 from homeassistant.config_entries import SOURCE_IGNORE, SOURCE_REAUTH, ConfigFlowResult
+from homeassistant.helpers import selector
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.selector import SelectOptionDict, SelectSelector, SelectSelectorConfig, SelectSelectorMode
 from homeassistant.helpers.service_info.zeroconf import ZeroconfServiceInfo
 
+from ..energy.config_flow import LearningOptions
 from .api import (
     CozifyHubApiError,
     token_expiry,
@@ -511,3 +514,27 @@ class HubFlow:
                 **({CONF_HUB_VERSION: self._hub_version} if self._hub_version else {}),
             },
         )
+
+
+class HubOptionsFlow(LearningOptions, config_entries.OptionsFlow):
+    """A Cozify HUB's options: the appliance learning of each 3-phase meter behind it."""
+
+    async def async_step_init(self, user_input=None):
+        return await self.async_step_hub_meter()
+
+    async def async_step_hub_meter(self, user_input=None):
+        """Which meter (asked only when the hub has several)."""
+        from ..energy.learning import hub_learnings
+
+        found = {learning.device_id: learning for learning in hub_learnings(self.config_entry)}
+        if not found:
+            return self.async_abort(reason="no_meters")
+        if user_input is not None or len(found) == 1:
+            self._chosen = found.get((user_input or {}).get("meter")) or next(iter(found.values()))
+            return self._learning_menu("learning_menu")
+        return self.async_show_form(step_id="hub_meter", data_schema=vol.Schema({
+            vol.Required("meter", default=next(iter(found))): selector.SelectSelector(selector.SelectSelectorConfig(
+                options=[selector.SelectOptionDict(value=k, label=v.name) for k, v in found.items()]))}))
+
+    async def async_step_learning_menu(self, user_input=None):
+        return self._learning_menu("learning_menu")

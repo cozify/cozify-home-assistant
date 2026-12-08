@@ -43,7 +43,7 @@ if (keys.length < 15) failures.push(`only ${keys.length} entity keys found in th
 for (const language of ["en", "fi", "sv"]) {
   for (const on of [true, false]) {
     // the shape of dashboard.meters()
-    const meter = { entry_id: "e1", title: "Koti", host: "192.0.2.10", loaded: true, learning: on, learning_elsewhere: false, test: false, report: on,
+    const meter = { entry_id: "e1", title: "Koti", host: "192.0.2.10", loaded: true, learning: on, test: false, report: on,
       setup: on, sse: on, pricing: { configured: on, tariffs: on, low: 10, high: 20, cheap_hours: 3 },
       entities, appliances: on ? ["sensor.han_fridge"] : [], seed_names: on ? [{ sv: "Kylskåp", fi: "Jääkaappi", en: "Fridge" }] : [] };
     const hass = { language, locale: { language }, states, user: { is_admin: true },
@@ -54,13 +54,13 @@ for (const language of ["en", "fi", "sv"]) {
     walk(out, `${language}/${on ? "all" : "minimal"}`);
   }
 }
-// Several houses: every navigate action must open a view that exists (the paths carry a per-house prefix).
+// Several HANs: every navigate action must open a view that exists (the paths carry a per-HAN prefix).
 {
-  const house = (entry_id, title) => ({ entry_id, title, host: "192.0.2.10", loaded: true, learning: false, learning_elsewhere: false,
+  const house = (entry_id, title) => ({ entry_id, title, host: "192.0.2.10", loaded: true, learning: false,
     test: false, report: false, setup: true, sse: true, pricing: { configured: true, tariffs: false, low: 10, high: 20, cheap_hours: 3 },
     entities, appliances: [], seed_names: [] });
   const hass = { language: "en", locale: { language: "en" }, states, user: { is_admin: true },
-    callWS: async () => ({ meters: [house("e1", "Home"), house("e2", "Cottage")] }) };
+    callWS: async () => ({ meters: [house("e1", "Cozify HAN"), house("e2", "Cozify HAN SN-A01-0000")] }) };
   const out = await strategy.generate({ advanced: true, language: "en" }, hass);
   const paths = new Set(out.views.map((v) => v.path));
   let checked = 0;

@@ -20,13 +20,16 @@ ENGLISH = _english_names()
 
 
 def device_info(entry) -> DeviceInfo:
-    """One device per entry: the appliance learning of one house meter."""
+    """The device the learning's entities are on: the meter's own (learning.Learning.device_info); an appliance
+    learning entry of another meter's sensors has one of its own."""
+    if (info := getattr(entry, "device_info", None)) is not None:
+        return info
     return DeviceInfo(identifiers={(DOMAIN, f"energy_{entry.entry_id}")}, name=NAME, manufacturer="Cozify",
                       model="Appliance learning", entry_type=DeviceEntryType.SERVICE)
 
 
 class EnergyEntity(Entity):
-    """Named in the context of the device: "Cozify Energy" + the entity's translated name.
+    """Named in the context of the meter's device: "Cozify HAN …" + the entity's translated name.
 
     Entity ids are made from the English name in every language, so documents and automations fit
     everyone. Nothing is polled: the learning writes the states when something changes.
@@ -48,10 +51,10 @@ class EnergyEntity(Entity):
 
     async def async_added_to_hass(self) -> None:
         await super().async_added_to_hass()
-        if self not in self._rt.listeners:
+        if self._rt is not None and self not in self._rt.listeners:
             self._rt.listeners.append(self)
 
     async def async_will_remove_from_hass(self) -> None:
-        if self in self._rt.listeners:
+        if self._rt is not None and self in self._rt.listeners:
             self._rt.listeners.remove(self)
         await super().async_will_remove_from_hass()
