@@ -24,14 +24,14 @@
         "description": "Ange IP-adressen till din Cozify HAN. Oftast behövs det inte: Home Assistant hittar mätaren i nätverket själv.",
         "data": {
           "host": "IP-adress",
-          "name": "Ställets namn (valfritt)"
+          "name": "Namn (valfritt)"
         }
       },
       "discovery_confirm": {
         "title": "Cozify HAN",
         "description": "Hittade {name} på {host}. Vill du lägga till den?",
         "data": {
-          "name": "Ställets namn (valfritt)"
+          "name": "Namn (valfritt)"
         }
       },
       "han_reconfigure": {

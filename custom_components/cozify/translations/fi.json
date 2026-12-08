@@ -24,14 +24,14 @@
         "description": "Syötä Cozify HAN -laitteesi IP-osoite. Yleensä tätä ei tarvita: Home Assistant löytää laitteen verkosta itse.",
         "data": {
           "host": "IP-osoite",
-          "name": "Paikan nimi (valinnainen)"
+          "name": "Nimi (valinnainen)"
         }
       },
       "discovery_confirm": {
         "title": "Cozify HAN",
         "description": "Löytyi {name} osoitteesta {host}. Lisätäänkö?",
         "data": {
-          "name": "Paikan nimi (valinnainen)"
+          "name": "Nimi (valinnainen)"
         }
       },
       "han_reconfigure": {

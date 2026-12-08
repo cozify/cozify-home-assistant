@@ -20,7 +20,7 @@ Cozify HAN part of the [Cozify integration](../README.md): what it gives, how it
 | Field | What it is |
 |---|---|
 | **IP address** | Only when the HAN was not discovered: the address of the HAN on your network (e.g. 192.0.2.10). Your router's list of connected devices shows it (the HAN's name starts with `cozify-han-`). |
-| **Name of this place (optional)** | A name such as Home or Cottage. Empty: `Cozify HAN (<address>)`. |
+| **Name (optional)** | Empty: `Cozify HAN <serial number>`, or `Cozify HAN` when the HAN does not tell its serial number. The device has the same name; it can be renamed later. |
 
 The address can be changed later with **Reconfigure** (⋮ on the entry); discovery also updates it by itself.
 

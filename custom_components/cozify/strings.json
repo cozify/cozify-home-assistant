@@ -24,14 +24,14 @@
         "description": "Enter the IP address of your Cozify HAN. Usually you do not need to: Home Assistant finds the HAN on your network by itself.",
         "data": {
           "host": "IP address",
-          "name": "Name of this place (optional)"
+          "name": "Name (optional)"
         }
       },
       "discovery_confirm": {
         "title": "Cozify HAN",
         "description": "Found {name} at {host}. Add it?",
         "data": {
-          "name": "Name of this place (optional)"
+          "name": "Name (optional)"
         }
       },
       "han_reconfigure": {
