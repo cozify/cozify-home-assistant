@@ -45,4 +45,6 @@ class CostPeriodSelect(CozifyBaseEntity, RestoreEntity, SelectEntity):
             self.async_write_ha_state()
 
     def _handle_coordinator_update(self) -> None:
-        """Nothing here changes with the meter readings."""
+        """The option does not change with the meter readings, but availability does: the HAN stops
+        answering or comes back. The chosen option is kept."""
+        self.async_write_ha_state()

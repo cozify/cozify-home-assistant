@@ -160,3 +160,21 @@ async def test_every_entity_follows_the_han_including_the_data_source(hass, mock
     await clock.poll()
     await clock.poll(coordinator_mod.KEEP_ON_MISS_SECONDS)
     assert hass.states.get(source).state == "unavailable"
+
+
+async def test_the_cost_period_select_follows_the_han_and_keeps_its_option(hass, mock_han):
+    from homeassistant.helpers import entity_registry as er
+
+    mock = mock_han()
+    entry = await _setup(hass)
+    select = er.async_get(hass).async_get_entity_id("select", DOMAIN, f"{entry.entry_id}_cost_period")
+    await hass.services.async_call("select", "select_option", {"entity_id": select, "option": "7d"}, blocking=True)
+    assert hass.states.get(select).state == "7d"
+    clock = Clock(hass)
+    _meter_down(mock)
+    await clock.poll()
+    await clock.poll(coordinator_mod.KEEP_ON_MISS_SECONDS)
+    assert hass.states.get(select).state == "unavailable"
+    _meter_up(mock, mock_han)
+    await clock.poll()
+    assert hass.states.get(select).state == "7d"
