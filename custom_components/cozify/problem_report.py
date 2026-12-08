@@ -14,6 +14,7 @@ import re
 from aiohttp import web
 from homeassistant.components.http import HomeAssistantView
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import area_registry as ar, device_registry as dr, entity_registry as er
 from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN
@@ -52,10 +53,93 @@ _SCRUB = (
 )
 
 
-def scrub(text: str, free: bool = False) -> str:
-    for pattern, word in (*(_SCRUB_TEXT if free else ()), *_SCRUB):
+# A host name is only known as one where the text says so: a generic dotted-word pattern would also take
+# firmware versions, logger and file names. The configured hosts are masked by name (known_private).
+_SCRUB_HOST = (
+    (re.compile(r"(?i)\b(to\s+host\s+)[\w.-]*\w"), r"\1<host>"),            # aiohttp: Cannot connect to host x:80
+    (re.compile(r"(?i)\b(host\s+)[\w.-]*\w(?=:\d)"), r"\1<host>"),
+    (re.compile(r"(?i)\b(host\s*=\s*['\"]?)[\w.-]*\w"), r"\1<host>"),
+    (re.compile(r"(?i)\b([a-z][a-z0-9+.-]*://)(?:[^/\s@]*@)?(?:\[[0-9a-f:.]+\]|[\w.-]+)"), r"\1<host>"),
+    (re.compile(r"(?i)\b[\w-]+(?:\.[\w-]+)*\.local\b"), "<host>"),
+)
+# Names that are the product's own, never the user's: masking them would only hide what the line is about.
+_GENERIC_NAMES = {"cozify", "cozify han", "cozify hub", "cozify energy", "home assistant"}
+# Keys whose value is a firmware or software version: 1.0.1.17 looks like an address but is kept.
+_VERSION_WORDS = {"v", "sw", "fw", "ver", "version", "firmware"}
+_VERSION_VALUE = re.compile(r"[vV]?\d+(?:\.\d+){1,3}(?:[-+.]?[A-Za-z][\w.]*)?")
+
+
+def _known(words, case: bool) -> re.Pattern | None:
+    words = sorted({w.strip() for w in words if isinstance(w, str) and w.strip()}, key=len, reverse=True)
+    if not words:
+        return None
+    return re.compile(r"(?<![\w.-])(?:" + "|".join(map(re.escape, words)) + r")(?![\w-]|\.\w)",
+                      0 if case else re.IGNORECASE)
+
+
+def scrub(text: str, free: bool = False, hosts=(), names=()) -> str:
+    """Mask what says who or where the user is. free: the text is a message, not data (addresses and host
+    names are masked too). hosts, names: the configured hosts and the user's own names, masked first."""
+    for words, label, case in ((hosts, "<host>", False), (names, "<name>", True)):
+        pattern = _known(words, case)
+        if pattern is not None:
+            text = pattern.sub(label, text)
+    for pattern, word in (*(_SCRUB_HOST + _SCRUB_TEXT if free else ()), *_SCRUB):
         text = pattern.sub(word, text)
     return text
+
+
+def _is_version(key, value: str) -> bool:
+    if not isinstance(key, str) or not _VERSION_VALUE.fullmatch(value.strip()):
+        return False
+    words = {w.lower() for w in re.split(r"[\W_]+|(?<=[a-z])(?=[A-Z])", key) if w}   # sw_version, swVersion, v
+    return bool(words & _VERSION_WORDS) or "version" in key.lower()
+
+
+def scrub_data(value, hosts=(), key=None):
+    """scrub() for every text in a structure, except a version under a version key (sw_version, v, ...)."""
+    if isinstance(value, dict):
+        return {k: scrub_data(v, hosts, k) for k, v in value.items()}
+    if isinstance(value, (list, tuple, set)):
+        return [scrub_data(v, hosts, key) for v in value]
+    if isinstance(value, str):
+        return scrub(value) if _is_version(key, value) else scrub(value, free=True, hosts=hosts)
+    return value
+
+
+def known_private(hass: HomeAssistant) -> tuple[set[str], set[str]]:
+    """The configured hosts, and the names the user gave: the entries' titles, the devices' and entities'
+    names and their areas' names. For masking these in log lines and messages."""
+    hosts: set[str] = set()
+    names: set[str] = set()
+    areas = set()
+    dev_reg, ent_reg = dr.async_get(hass), er.async_get(hass)
+    for entry in hass.config_entries.async_entries(DOMAIN):
+        for key in ("host", "hub_host"):
+            if isinstance(entry.data.get(key), str):
+                hosts.add(entry.data[key])
+        names.add(entry.title)
+        for device in dr.async_entries_for_config_entry(dev_reg, entry.entry_id):
+            names |= {device.name, device.name_by_user}
+            areas.add(device.area_id)
+        for ent in er.async_entries_for_config_entry(ent_reg, entry.entry_id):
+            names.add(ent.name)
+            areas.add(ent.area_id)
+    area_reg = ar.async_get(hass)
+    for area_id in areas - {None}:
+        if (area := area_reg.async_get_area(area_id)) is not None:
+            names.add(area.name)
+    hosts = {h.strip() for h in hosts if h and h.strip()}
+    names = {n.strip() for n in names if isinstance(n, str) and len(n.strip()) >= 3
+             and n.strip().casefold() not in _GENERIC_NAMES}
+    return hosts, names
+
+
+def log_lines(hass: HomeAssistant) -> list[str]:
+    """The kept warnings for a report: masked, the configured hosts and the user's own names too."""
+    hosts, names = known_private(hass)
+    return [scrub(line, free=True, hosts=hosts, names=names)
+            for line in hass.data.get(DOMAIN, {}).get("report_log", _Log()).lines]
 
 
 class _Log(logging.Handler):

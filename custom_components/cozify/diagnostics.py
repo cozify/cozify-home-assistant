@@ -14,7 +14,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.loader import async_get_integration
 
 from .const import DOMAIN, KIND, KIND_ENERGY, KIND_HAN, KIND_HUB
-from .problem_report import scrub
+from .problem_report import known_private, scrub_data
 
 HUB_PRIVATE = {"email", "cloud_token", "hub_token", "hub_host", "hub_id", "hub_name", "name", "room_name",
                "room_id", "uuid", "id"}
@@ -45,4 +45,5 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: ConfigE
         out["options"] = _options(entry.options)
         rt = getattr(data, "nilm", None)
         out["learning"] = rt.meter_status() if rt is not None else None
-    return json.loads(scrub(json.dumps(out, ensure_ascii=False, default=str), free=True))
+    # what is left in values (an address or a host inside a message) is masked; firmware versions are kept
+    return scrub_data(json.loads(json.dumps(out, ensure_ascii=False, default=str)), known_private(hass)[0])

@@ -26,7 +26,7 @@ from .naming import runtime_of as nilm_for
 from .source import watts
 
 from ..problem_report import (  # noqa: F401 - the kinds' reports share these
-    BEGIN, END, EVENTS_FILE, EVENTS_MAIL, LINK_VALID, LOG_LINES, MAILTO_MAX, PROBLEM_REPORT, SCHEMA, SUBJECT_WORD, SUPPORT, WHEN_EN, WHENS, _PRIVATE, ReportView, _Log, _serve, async_setup_report, scrub,
+    BEGIN, END, EVENTS_FILE, EVENTS_MAIL, LINK_VALID, LOG_LINES, MAILTO_MAX, PROBLEM_REPORT, SCHEMA, SUBJECT_WORD, SUPPORT, WHEN_EN, WHENS, _PRIVATE, ReportView, _Log, _serve, async_setup_report, known_private, log_lines, scrub,
 )
 
 PRODUCT = "energy"
@@ -156,7 +156,7 @@ async def async_build(hass: HomeAssistant, entry, area: str, when: str, text: st
         "report": {"area": area, "when": when, "made": dt_util.utcnow().isoformat(timespec="seconds"),
                    "names": names, "text": text},
     }
-    log = [scrub(line, free=True) for line in hass.data.get(DOMAIN, {}).get("report_log", _Log()).lines]
+    log = log_lines(hass)              # the house's, the devices' and the areas' names and the hosts masked too
     issues = sorted({i.translation_key or i.issue_id.split("_")[0]
                      for (domain, _), i in ir.async_get(hass).issues.items() if domain == DOMAIN and i.active})
     common = {"meter": _sensors(hass, entry), "options": _options(entry.options), "issues": issues, "log": log,

@@ -24,7 +24,7 @@ from ..common import entries
 from .const import DOMAIN, KIND_HAN
 
 from ..problem_report import (  # noqa: F401 - the kinds' reports share these
-    BEGIN, END, EVENTS_FILE, EVENTS_MAIL, LINK_VALID, LOG_LINES, MAILTO_MAX, PROBLEM_REPORT, SCHEMA, SUBJECT_WORD, SUPPORT, WHEN_EN, WHENS, _PRIVATE, ReportView, _Log, _serve, async_setup_report, scrub,
+    BEGIN, END, EVENTS_FILE, EVENTS_MAIL, LINK_VALID, LOG_LINES, MAILTO_MAX, PROBLEM_REPORT, SCHEMA, SUBJECT_WORD, SUPPORT, WHEN_EN, WHENS, _PRIVATE, ReportView, _Log, _serve, async_setup_report, known_private, log_lines, scrub,
 )
 
 PRODUCT = "han"
@@ -58,7 +58,8 @@ def _sensors(hass: HomeAssistant, entry) -> dict:
             out["stream"] = {k: state.attributes.get(k) for k in
                              ("stream_status", "stream_messages", "reconnects", "last_stream_message")}
             if state.attributes.get("last_error"):
-                out["stream"]["last_error"] = scrub(str(state.attributes["last_error"])[:200], free=True)
+                out["stream"]["last_error"] = scrub(str(state.attributes["last_error"])[:200], free=True,
+                                                   hosts=known_private(hass)[0])
     return out
 
 
@@ -94,7 +95,7 @@ async def async_build(hass: HomeAssistant, entry, area: str, when: str, text: st
         "report": {"area": area, "when": when, "made": dt_util.utcnow().isoformat(timespec="seconds"),
                    "text": text},
     }
-    log = [scrub(line, free=True) for line in hass.data.get(DOMAIN, {}).get("report_log", _Log()).lines]
+    log = log_lines(hass)              # the house's, the devices' and the areas' names and the hosts masked too
     issues = sorted({i.translation_key or i.issue_id.split("_")[0]
                      for (domain, _), i in ir.async_get(hass).issues.items() if domain == DOMAIN and i.active})
     common = {"meter": _sensors(hass, entry), "options": _options(entry.options), "issues": issues, "log": log,

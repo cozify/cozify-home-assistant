@@ -11,7 +11,8 @@ from homeassistant.helpers import issue_registry as ir
 from homeassistant.loader import async_get_integration
 
 from .const import DOMAIN
-from .report import _PRIVATE, _options, _sensors, scrub
+from ..problem_report import known_private, scrub_data
+from .report import _PRIVATE, _options, _sensors
 
 
 def _private_keys(value: Any) -> set[str]:
@@ -44,5 +45,6 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: ConfigE
         "issues": sorted(i.translation_key or i.issue_id for (domain, _), i in ir.async_get(hass).issues.items()
                          if domain == DOMAIN and i.active),
     }
-    # what is left in values (an address inside a text, a serial in a message) is masked as in the problem report
-    return json.loads(scrub(json.dumps(out, ensure_ascii=False, default=str), free=True))
+    # what is left in values (an address or a host inside a text, a serial in a message) is masked as in the
+    # problem report; firmware versions (1.0.1.17 looks like an address) are kept
+    return scrub_data(json.loads(json.dumps(out, ensure_ascii=False, default=str)), known_private(hass)[0])

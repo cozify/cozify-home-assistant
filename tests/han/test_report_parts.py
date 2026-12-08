@@ -55,7 +55,7 @@ async def test_the_meter_part_names_nothing_and_tells_why_the_stream_failed(hass
     hass.states.async_set(source, "polling", attrs)
     spare = er.async_get(hass).async_get_or_create("sensor", DOMAIN, f"{entry.entry_id}_spare_reading", config_entry=entry)
     out = report._sensors(hass, entry)
-    assert out["stream"]["last_error"] == "Cannot connect to host <ip>:80"
+    assert out["stream"]["last_error"] == "Cannot connect to host <host>:80"             # the configured host, masked as a host
     assert "spare_reading" in out and out["spare_reading"] is None              # registered but without a state
     assert not any("ip" in key.lower()[-2:] for key in out)
     assert spare.entity_id not in str(out)
