@@ -571,3 +571,67 @@ async def test_the_options_work_on_the_running_learning(hass, mock_han, tmp_path
     flow = hass.config_entries.options._progress[result["flow_id"]]
     assert flow._learning().key == han.entry_id and flow._learning().runtime_data is None
     hass.config_entries.options.async_abort(result["flow_id"])
+
+
+async def test_a_han_that_learned_behind_the_hub_keeps_what_it_learned_when_added_directly(
+        hass, mock_han, hub_api, tmp_path):  # noqa: F811
+    """Following the hub's notice loses nothing: the database, the settings and the learning entities (same
+    entity ids) of the hub's learning of the reader move to the Cozify HAN entry."""
+    from homeassistant.const import CONF_HOST
+
+    from custom_components.cozify.energy.nilm.signatures import Cycle
+    from .hub.test_han_link import HAN_READER
+
+    hass.config.config_dir = str(tmp_path)
+    mock_han()
+    reader = {**HAN_READER, "uuid": HAN_INFO["uuid"]}
+    hub_api["get_devices"].return_value = {**DEVICES, "dev-han": reader}
+    hub = MockConfigEntry(domain=DOMAIN, unique_id=HUB_ID, data=entry_data(), entry_id="hub_entry",
+                          options={"meters": {"dev-han": {"household_heating": "electric"}}})
+    hub.add_to_hass(hass)
+    await hass.config_entries.async_setup(hub.entry_id)
+    await hass.async_block_till_done()
+    behind = layer.get(hass, "hub_dev-han")
+    await hass.async_add_executor_job(lambda: behind.nilm.store.add_cycle(
+        Cycle(1000.0, 2000.0, [2000.0, 2000.0, 2000.0]), label="Sauna", label_src="user", status="labeled"))
+    ids = {e.unique_id[len("hub_dev-han_"):]: e.entity_id for e in _learning_entities(hass, hub.entry_id)}
+    assert ids["nilm_status"]
+
+    han = MockConfigEntry(domain=DOMAIN, unique_id=HAN_INFO["uuid"], data={"kind": "han", CONF_HOST: HOST},
+                          entry_id="han_entry", options={"prefer_sse": False})
+    han.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(han.entry_id)
+    await hass.async_block_till_done()
+
+    assert layer.get(hass, "hub_dev-han") is None                    # the hub learns it no more
+    learning = layer.get(hass, han.entry_id)
+    assert _labels(learning) == [("Sauna",)]
+    assert han.options["household_heating"] == "electric" and "dev-han" not in hub.options.get("meters", {})
+    reg = er.async_get(hass)
+    device, = dr.async_entries_for_config_entry(dr.async_get(hass), han.entry_id)
+    for suffix, entity_id in ids.items():
+        e = reg.async_get(entity_id)
+        assert e is not None and e.config_entry_id == han.entry_id, entity_id
+        assert e.unique_id == f"han_entry_{suffix}" and e.device_id == device.id
+        assert reg.async_get(f"{entity_id}_2") is None
+    assert hass.states.get(ids["nilm_status"]).state != "unavailable"
+
+
+async def test_a_hub_s_second_meter_as_the_main_meter_starts_once(hass, hub_api, tmp_path):  # noqa: F811
+    """Without a HAN, a hub's meters are registered together before their roles are decided: choosing the second
+    one as the main meter does not start the hub again and again."""
+    from unittest.mock import patch
+
+    hass.config.config_dir = str(tmp_path)
+    second = {**METER_3EM, "name": "Main board"}
+    hub_api["get_devices"].return_value = {**DEVICES, "dev-a": {**METER_3EM, "name": "Annex"}, "dev-b": second}
+    hub = MockConfigEntry(domain=DOMAIN, unique_id=HUB_ID, data=entry_data(), entry_id="hub_entry",
+                          options={"meters": {"dev-b": {"learning_role": "main"}}})
+    hub.add_to_hass(hass)
+    with patch.object(hass.config_entries, "async_schedule_reload") as reload:
+        await hass.config_entries.async_setup(hub.entry_id)
+        await hass.async_block_till_done()
+    reload.assert_not_called()
+    assert layer.roles(hass) == {"hub_dev-a": "group", "hub_dev-b": "main"}
+    assert layer.get(hass, "hub_dev-a").runtime_data.role == "group"
+    assert layer.get(hass, "hub_dev-b").runtime_data.role == "main"

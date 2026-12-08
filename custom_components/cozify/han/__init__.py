@@ -36,6 +36,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: HanConfigEntry) -> bool:
     # Read the HAN first: if it does not answer, Home Assistant retries the setup later
     entry.runtime_data = await async_setup_han(hass, entry)
     _retitle(hass, entry)
+    # what a hub learned of this HAN before it was added directly (the HAN is known now: its uuid and serial)
+    from ..energy.takeover import async_adopt_hub_reader
+    await async_adopt_hub_reader(hass, entry)
+    entry.runtime_data.options = dict(entry.options)    # settings that came along are not a change to reload for
     # Reloads only when the options change (compared with the options the entry was loaded with)
     entry.async_on_unload(entry.add_update_listener(update_listener))
 

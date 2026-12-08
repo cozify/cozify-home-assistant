@@ -265,8 +265,13 @@ def _remove_linked_hub_devices(hass: HomeAssistant, entry: ConfigEntry, coordina
         own = hub_device(hass, entry.entry_id, device_id)
         if own is None:
             continue
+        learning = (f"hub_{device_id}_nilm_", f"hub_{device_id}_appliance_")
         for entity in _hub_entities(ent_reg, entry, own.id):
-            ent_reg.async_remove(entity.entity_id)
+            if (entity.unique_id or "").startswith(learning):
+                # the reader's learning goes to its Cozify HAN entry (energy/takeover.py): kept, off the device
+                ent_reg.async_update_entity(entity.entity_id, device_id=None)
+            else:
+                ent_reg.async_remove(entity.entity_id)
         if not er.async_entries_for_device(ent_reg, own.id, include_disabled_entities=True):
             release_device(dev_reg, own, entry.entry_id)
 

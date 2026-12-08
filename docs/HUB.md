@@ -36,7 +36,8 @@ their own power are not learned; they help the learning name what it sees. See
 A Cozify HAN that the hub reads but that is not set up as a Cozify HAN gets a notice under Settings → Repairs:
 added directly, it gives faster and more accurate readings (the hub reports every 10 to 30 seconds), and its
 learning runs on it. It is usually found under *Discovered*, or can be added by its IP address. Once it is added,
-the hub's copy is hidden, the notice goes away and the Cozify HAN learns in its place.
+the hub's copy is hidden, the notice goes away and the Cozify HAN learns in its place, keeping what the hub's
+learning of it found: its database, settings and named appliances, with the same entity ids.
 
 ## Setting it up
 

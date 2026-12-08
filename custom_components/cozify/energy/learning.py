@@ -388,6 +388,11 @@ async def async_start_all(hass: HomeAssistant, entry: ConfigEntry, learnings: li
             async_check_roles(hass)
 
     entry.async_on_unload(_stop_all)
+    # all of them known first: the roles are decided with every meter of the entry (a hub's second meter
+    # chosen as the main meter), not one at a time, which would start them again and again
+    registry = hass.data.setdefault(DOMAIN, {}).setdefault(_REGISTRY, {})
+    for learning in entry_learnings:
+        registry[learning.key] = learning
     for learning in entry_learnings:
         await async_start(hass, learning, meter)
 

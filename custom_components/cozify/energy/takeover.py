@@ -231,3 +231,88 @@ async def async_adopt_all(hass: HomeAssistant, host) -> None:
     """At a meter's setup, before its learning starts: what release candidates' entries learned for it."""
     for old in rc_entries(hass, host):
         await async_adopt(hass, old)
+
+
+# --- a HAN that learned behind a hub, added directly ------------------------------------------------------
+#
+# A Cozify HAN the hub reads learns as a meter behind the hub (`hub_<reader id>`) until it is added as a
+# Cozify HAN (the hub's repair notice suggests it). Then the HAN entry learns it: the database, the learning's
+# settings and its entities (same entity ids) move from the hub's learning to the HAN's, at the HAN's setup,
+# before its learning starts. The hub's own clean-up of the reader's device leaves the learning entities alone
+# (hub/__init__.py), so whichever runs first, nothing is lost.
+
+def _reader_keys(hass: HomeAssistant, han_entry) -> list[tuple]:
+    """(hub entry, reader device id) of every hub's reader that is this HAN."""
+    from ..common import entries
+    from ..hub.han_link import HAN_READER, han_serial
+    from .const import KIND_HUB
+
+    han = getattr(han_entry, "runtime_data", None)
+    info = getattr(han, "device_info", None) or {}
+    uuid = str(han_entry.unique_id or info.get("uuid") or "").lower()
+    serial = str(info.get("serial") or "").upper()
+    dev_reg = dr.async_get(hass)
+    found: dict[tuple, None] = {}
+    for hub in entries(hass, KIND_HUB):
+        devices = ((getattr(getattr(hub, "runtime_data", None), "data", None) or {}).get("devices") or {})
+        for device_id, device in devices.items():
+            if device.get("type") != HAN_READER:
+                continue
+            uuids = {str(device["uuid"]).lower()} if device.get("uuid") else (
+                {str(device["id"]).lower()} if device.get("id") else set())
+            if (uuid and uuid in uuids) or (not device.get("uuid") and serial and han_serial(device) == serial):
+                found[(hub, device_id)] = None
+        # a hub not set up now: its devices in the registry, by the serial number in their model or name
+        for device in dr.async_entries_for_config_entry(dev_reg, hub.entry_id):
+            for domain, ident in device.identifiers:
+                if domain == DOMAIN and str(ident).startswith("hub_") and serial and \
+                        han_serial({"model": device.model, "name": device.name}) == serial:
+                    found[(hub, str(ident)[len("hub_"):])] = None
+    return list(found)
+
+
+async def async_adopt_hub_reader(hass: HomeAssistant, han_entry) -> None:
+    """At a Cozify HAN's setup, before its learning starts: what a hub learned of this HAN comes here."""
+    for hub, device_id in _reader_keys(hass, han_entry):
+        locks = hass.data.setdefault(DOMAIN, {}).setdefault("adopt_locks", {})
+        async with locks.setdefault(han_entry.entry_id, asyncio.Lock()):
+            await _async_adopt_reader(hass, han_entry, hub, device_id)
+
+
+async def _async_adopt_reader(hass: HomeAssistant, han_entry, hub, device_id: str) -> None:
+    from homeassistant.helpers.entity_platform import async_get_platforms
+
+    from .learning import METERS, async_stop, get
+    from .nilm_runtime import db_path
+
+    key = f"hub_{device_id}"
+    reg = er.async_get(hass)
+    prefix = f"{key}_"
+    moving = [e for e in er.async_entries_for_config_entry(reg, hub.entry_id)
+              if (e.unique_id or "").startswith(prefix) and e.unique_id[len(prefix):].startswith(LEARNING_PREFIXES)]
+    # the hub still runs that learning: its entities go first, then it stops (its database closes)
+    running = {e.entity_id for e in moving}
+    for platform in async_get_platforms(hass, DOMAIN):
+        if platform.config_entry is not None and platform.config_entry.entry_id == hub.entry_id:
+            for entity_id in [eid for eid in platform.entities if eid in running]:
+                await platform.async_remove_entity(entity_id)
+    if (learning := get(hass, key)) is not None:
+        await async_stop(hass, learning)
+    moved = await hass.async_add_executor_job(move_db, [db_path(hass, key)], db_path(hass, han_entry.entry_id))
+    devices = dr.async_entries_for_config_entry(dr.async_get(hass), han_entry.entry_id)
+    han_device = devices[0].id if len(devices) == 1 else None
+    for e in moving:
+        new_id = f"{han_entry.entry_id}_{e.unique_id[len(prefix):]}"
+        if reg.async_get_entity_id(e.domain, DOMAIN, new_id) is not None:
+            continue                # the HAN learns this already
+        reg.async_update_entity(e.entity_id, config_entry_id=han_entry.entry_id, new_unique_id=new_id,
+                                device_id=han_device)
+    meters = dict(hub.options.get(METERS) or {})
+    settings = meters.pop(device_id, None)
+    if settings:
+        # the learning's settings come along (the HAN's own win; a role was the hub meter's, not the HAN's)
+        learned = {k: v for k, v in settings.items() if k != "learning_role"}
+        hass.config_entries.async_update_entry(han_entry, options={**learned, **han_entry.options})
+        hass.config_entries.async_update_entry(hub, options={**hub.options, METERS: meters})
+    if moved or moving or settings:
+        _LOGGER.info("The appliance learning of the HAN behind %s moved to its Cozify HAN entry", hub.title)
