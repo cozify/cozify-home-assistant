@@ -80,11 +80,13 @@ def _old_hub(hass, *, version=2, han_device=None, disabled=True):
     own = devices.async_get_or_create(config_entry_id=HUB_ENTRY, identifiers={("cozify_hub", HUB_ID)},
                                       name="Home hub", manufacturer="Cozify")
     light = devices.async_get_or_create(config_entry_id=HUB_ENTRY, identifiers={("cozify_hub", "dev-light")},
-                                        name="Ceiling", via_device_id=own.id)
+                                        name="Ceiling")
     label = lr.async_get(hass).async_create("Lights")
-    devices.async_update_device(light.id, area_id=area.id, labels={label.label_id})
+    # via the hub, set by update: async_get_or_create takes via_device_id only from HA 2026.8
+    devices.async_update_device(light.id, area_id=area.id, labels={label.label_id}, via_device_id=own.id)
     plug = devices.async_get_or_create(config_entry_id=HUB_ENTRY, identifiers={("cozify_hub", "dev-plug")},
-                                       name="Plug", via_device_id=own.id)
+                                       name="Plug")
+    devices.async_update_device(plug.id, via_device_id=own.id)
     off = er.RegistryEntryDisabler.CONFIG_ENTRY if disabled else None
     prefix = "cozify_hub_" if version == 1 else ""
     ids = {
