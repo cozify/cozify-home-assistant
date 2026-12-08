@@ -33,6 +33,10 @@ services** → *Discovered* as **Cozify HUB (hub name)**. Click **Add**, then si
 code below; the hub and its address are already chosen, so the hub list and the address field are skipped. To add
 a hub that is not found, select **Add integration**, search for **Cozify** and choose **Cozify HUB**.
 
+- **Signed-in account**: shown when another Cozify HUB is set up already. Pick the Cozify account it is signed in
+  with (by its e-mail address) to add the hub without a new sign-in code, or fill in
+  **Or another account's e-mail address**. If that account's sign-in has expired, a sign-in code is sent to its
+  address instead.
 - **E-mail address**: the address you sign in to the Cozify app with. The Cozify cloud mails a sign-in
   code to it.
 - **Sign-in code**: the one-time code in that e-mail. It is single-use and expires quickly; if it has
@@ -86,8 +90,9 @@ A Cozify HUB has no options.
   is, Home Assistant looks for the hub on the local network at every start, every 10 minutes (the cloud's LAN
   addresses, each asked who it is) and whenever the hub announces itself over mDNS; as soon as a local address
   answers as the hub, the entry switches to the local connection and reloads. Behind a shared public address the
-  cloud may list hundreds of addresses: they are asked 32 at a time, 2 seconds each at most, and a search stops when
-  the hub answers or after 12 seconds.
+  cloud may list hundreds of addresses, oldest first: they are asked newest first, all at once (up to 256), 2 seconds
+  each at most, and a search stops when the hub answers or after 5 seconds. A search that runs out of time leaves
+  the addresses it did not reach for the next one to start with.
 - The relay goes to the Cozify cloud that answered for the hub when it was added, kept with the entry. When that
   cloud answers that the hub is not connected to it (a hub moves to the newer cloud with its firmware), the other
   cloud is tried and kept if it answers.
@@ -104,6 +109,10 @@ A Cozify HUB has no options.
 - The hub's firmware version picks the API version (`1.14.12.20` → `1.14`) and the Cozify cloud the hub uses
   (`api.cozify.fi` before 1.14.15, `cloudapi.cozify.io` from 1.14.15). When the hub is updated, the integration
   notices, reads the new version and carries on.
+- The Cozify cloud's sign-in and the hub's key are valid for 28 days. While the hub is set up, Home Assistant renews
+  both when either has less than 7 days left (checked at start and every 12 hours), for every hub of the same
+  account at once. A failed renewal is tried again later and does not stop the hub; local use needs the cloud only
+  for this.
 - If the hub refuses the key, Home Assistant asks you to sign in again (Settings → Devices & services).
 - If the hub stops answering, its entities become unavailable. The log says so once, and once more when
   the hub is back, not on every poll. A device the hub reports unreachable is unavailable on its own.
