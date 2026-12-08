@@ -57,8 +57,8 @@ class CozifyBaseEntity(CoordinatorEntity):
         device_type = meter_id.get("deviceType")
         fuse = (conf.get("m") or {}).get("f")
 
-        # model: just HAN Reader
-        model = "HAN Reader"
+        # model: HAN (the device list shows "Cozify HAN" with the manufacturer)
+        model = "HAN"
 
         # hw_version: manufacturer, type and fuse
         hw_parts = []

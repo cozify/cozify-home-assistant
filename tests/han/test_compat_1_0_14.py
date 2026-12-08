@@ -82,5 +82,6 @@ async def test_every_1_0_14_entity_is_unchanged(hass, mock_han):
     # it had is a connection
     assert dev.identifiers == {(DOMAIN, HAN_INFO["uuid"])} and dev.area_id == area.id
     assert {(dr.CONNECTION_NETWORK_MAC, mac) for _, mac in want["identifiers"]} <= dev.connections
-    assert (rename(dev.name), dev.model, dev.manufacturer) == (want["name"], want["model"], want["manufacturer"])
+    assert (rename(dev.name), dev.manufacturer) == (want["name"], want["manufacturer"])
+    assert dev.model == "HAN"  # "Cozify HAN" with the manufacturer; 1.0.14 said "HAN Reader"
     assert dr.async_get(hass).async_get(before.id) is None              # the old one is gone, nothing left on it
