@@ -24,6 +24,8 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass
+
+import aiohttp
 from datetime import datetime, timedelta
 import inspect
 import logging
@@ -36,7 +38,7 @@ from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.util import dt as dt_util
 
-from .api import CozifyHubApiError, CozifyHubAuth, token_expiry
+from .api import CozifyHubApiError, CozifyHubAuth, CozifyHubAuthError, token_expiry
 from .const import (
     API_ENVIRONMENT_PRODUCTION,
     CONF_API_ENVIRONMENT,
@@ -60,6 +62,10 @@ LOCAL_SEARCH_INTERVAL = timedelta(minutes=10)
 SESSION_CHECK_INTERVAL = timedelta(hours=12)
 SESSION_RENEW_BEFORE = timedelta(days=7)
 SESSION_SETUP_TIMEOUT_S = 10  # how long setup waits for a renewal before going on with the stored sign-in
+# per cloud address during setup: the new token, then the hub keys, each from every cloud at once, fit the budget
+SESSION_SETUP_CLOUD_TIMEOUT = aiohttp.ClientTimeout(total=4)
+
+RENEWED, FRESH, FAILED, REFUSED = "renewed", "fresh", "failed", "refused"
 # After the relay refuses (402/403): 10 min, 20, 40, then every hour. It only changes when remote use is turned on
 # for the hub, and the entry turns local by itself as soon as the hub is found.
 REMOTE_REFUSED_FIRST = timedelta(minutes=10)
@@ -193,10 +199,20 @@ def _expires_soon(token: str | None, now) -> bool:
     return expiry is not None and expiry - now < SESSION_RENEW_BEFORE
 
 
-async def async_keep_session(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    """Renew the entry's cloud token and hub key if either expires within SESSION_RENEW_BEFORE. True if renewed.
+def hub_key_expired(entry: ConfigEntry) -> bool:
+    """Whether the entry's stored hub key is past its expiry (by its ``exp``; a key without one never is)."""
+    expiry = token_expiry(entry.data.get(CONF_HUB_TOKEN))
+    return expiry is not None and expiry <= dt_util.utcnow()
 
-    Failures are logged and left for the next check: local polling needs neither until the hub refuses its key.
+
+async def async_keep_session(hass: HomeAssistant, entry: ConfigEntry,
+                             timeout: aiohttp.ClientTimeout | None = None) -> str:
+    """Renew the entry's cloud token and hub key if either expires within SESSION_RENEW_BEFORE.
+
+    Returns RENEWED, FRESH (nothing due), FAILED (the cloud did not answer; tried again at the next check) or
+    REFUSED (the cloud refused the token). Failures are logged: local polling needs neither until the hub refuses
+    its key. What was renewed is saved at once, also when the caller cancels this at its deadline: the new token
+    as soon as it comes, the hub keys as each cloud answers.
     """
     lock = hass.data.setdefault(DOMAIN, {}).setdefault("hub_session_locks", {}).setdefault(
         _account(entry) or entry.entry_id, asyncio.Lock())
@@ -206,25 +222,38 @@ async def async_keep_session(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         _use_tokens(entry, token, key)
         now = dt_util.utcnow()
         if not token or not (_expires_soon(token, now) or _expires_soon(key, now)):
-            return False
+            return FRESH
         auth = CozifyHubAuth(async_get_clientsession(hass),
                              entry.data.get(CONF_API_ENVIRONMENT, API_ENVIRONMENT_PRODUCTION),
-                             hub_version=entry.data.get(CONF_HUB_VERSION))
+                             hub_version=entry.data.get(CONF_HUB_VERSION), **({"timeout": timeout} if timeout else {}))
         try:
             token = await auth.refresh_session(token)
-            keys = await auth.get_all_hub_keys(token)
+        except CozifyHubAuthError as err:
+            _LOGGER.warning("The Cozify cloud refused to renew the sign-in: %s", err)
+            return REFUSED
         except CozifyHubApiError as err:
             _LOGGER.warning("Renewing the Cozify sign-in failed, trying again in %s: %s", SESSION_CHECK_INTERVAL, err)
-            return False
-        renewed = 0
-        for other in same_account_entries(hass, entry):
-            hub_id = other.data.get(CONF_HUB_ID) or other.unique_id
-            new_key = keys.get(hub_id) if hub_id else None
-            hass.config_entries.async_update_entry(other, data={
-                **other.data, CONF_CLOUD_TOKEN: token, **({CONF_HUB_TOKEN: new_key} if new_key else {})})
-            _use_tokens(other, token, new_key)
-            renewed += 1
-            if not new_key:
-                _LOGGER.warning("The renewed hub keys did not include a hub of this account; its key is kept")
-        _LOGGER.info("Cozify sign-in renewed for %d hub entr%s", renewed, "y" if renewed == 1 else "ies")
-        return True
+            return FAILED
+        accounts = same_account_entries(hass, entry)
+        _save(hass, accounts, token, {})  # the new token is kept even if the keys do not come
+        hub_ids = {e.data.get(CONF_HUB_ID) or e.unique_id for e in accounts} - {None}
+        keys: dict[str, str] = {}
+        try:
+            keys.update(await auth.get_all_hub_keys(token, into=keys, wanted=hub_ids))
+        finally:  # also when cancelled at a deadline: the keys that came are kept
+            _save(hass, accounts, token, keys)
+        missing = len(hub_ids - keys.keys())
+        if missing:
+            _LOGGER.warning("The renewed hub keys did not include %d hub(s) of this account; their keys are kept", missing)
+        _LOGGER.info("Cozify sign-in renewed for %d hub entr%s", len(accounts), "y" if len(accounts) == 1 else "ies")
+        return RENEWED
+
+
+@callback
+def _save(hass: HomeAssistant, entries: list[ConfigEntry], token: str, keys: dict[str, str]) -> None:
+    for other in entries:
+        hub_id = other.data.get(CONF_HUB_ID) or other.unique_id
+        new_key = keys.get(hub_id) if hub_id else None
+        hass.config_entries.async_update_entry(other, data={
+            **other.data, CONF_CLOUD_TOKEN: token, **({CONF_HUB_TOKEN: new_key} if new_key else {})})
+        _use_tokens(other, token, new_key)

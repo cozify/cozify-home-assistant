@@ -171,7 +171,7 @@ async def test_a_token_near_its_expiry_is_renewed_for_every_hub_of_the_account(h
     assert (stranger.data["cloud_token"], stranger.data["hub_token"]) == ("their-token", "their-key")
     api = entry.runtime_data.api
     assert (api._cloud_token, api._hub_token) == (new_token, "new-hub-key")  # used from now on
-    cloud["get_all_hub_keys"].assert_awaited_with(new_token)
+    assert cloud["get_all_hub_keys"].await_args.args == (new_token,)
     assert await hass.config_entries.async_unload(entry.entry_id)
 
 
@@ -300,6 +300,150 @@ async def test_a_renewal_by_another_entry_during_setup_reaches_the_client(hass, 
     assert (api._cloud_token, api._hub_token) == ("renewed-token", "renewed-key")
     # and a client left behind is brought up to date by the entry's own check, which has nothing to renew
     api.set_tokens("stale-token", "stale-key")
-    assert await connection.async_keep_session(hass, entry) is False
+    assert await connection.async_keep_session(hass, entry) == connection.FRESH
     assert (api._cloud_token, api._hub_token) == ("renewed-token", "renewed-key")
     assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+# ── renewal within the setup budget ──
+
+def _never():
+    import asyncio
+    return asyncio.Event()
+
+
+async def test_refresh_takes_the_first_cloud_that_answers(hass, aioclient_mock):
+    """A stalled cloud does not hold the new token up: the other one's answer wins, the stalled one is cancelled."""
+    import asyncio
+
+    from custom_components.cozify.hub.api import CozifyHubAuth
+
+    from ..common import AiohttpClientMockResponse
+
+    never, cancelled = _never(), []
+
+    async def stalled(method, url, data):
+        try:
+            await never.wait()
+        except asyncio.CancelledError:
+            cancelled.append(url)
+            raise
+        return AiohttpClientMockResponse(method, url, status=500)
+
+    new = jwt(28)
+    aioclient_mock.get("https://cloudapi.cozify.io/ui/0.2/user/refreshsession", side_effect=stalled)
+    aioclient_mock.get("https://api.cozify.fi/ui/0.2/user/refreshsession", text=new)
+    session = aioclient_mock.create_session(hass.loop)
+    try:
+        async with asyncio.timeout(1):
+            assert await CozifyHubAuth(session).refresh_session("old-token") == new
+    finally:
+        await session.close()
+    assert len(cancelled) == 1
+
+
+async def test_refresh_refused_everywhere_is_an_auth_error(hass, aioclient_mock):
+    import pytest
+
+    from custom_components.cozify.hub.api import CozifyHubAuth
+
+    aioclient_mock.get("https://cloudapi.cozify.io/ui/0.2/user/refreshsession", status=401)
+    aioclient_mock.get("https://api.cozify.fi/ui/0.2/user/refreshsession", status=500)
+    session = aioclient_mock.create_session(hass.loop)
+    try:
+        with pytest.raises(CozifyHubAuthError):
+            await CozifyHubAuth(session).refresh_session("old-token")
+    finally:
+        await session.close()
+
+
+async def test_hub_keys_stop_once_the_hubs_wanted_have_theirs(hass, aioclient_mock):
+    import asyncio
+
+    from custom_components.cozify.hub.api import CozifyHubAuth
+
+    from ..common import AiohttpClientMockResponse
+
+    never = _never()
+
+    async def stalled(method, url, data):
+        await never.wait()
+        return AiohttpClientMockResponse(method, url, status=500)
+
+    aioclient_mock.get("https://cloudapi.cozify.io/ui/0.2/user/hubkeys", side_effect=stalled)
+    aioclient_mock.get("https://api.cozify.fi/ui/0.2/user/hubkeys", json={HUB_ID: "new-key"})
+    session = aioclient_mock.create_session(hass.loop)
+    keys = {}
+    try:
+        async with asyncio.timeout(1):
+            await CozifyHubAuth(session).get_all_hub_keys("token", into=keys, wanted={HUB_ID})
+    finally:
+        await session.close()
+    assert keys == {HUB_ID: "new-key"}
+
+
+async def test_setup_keeps_what_was_renewed_before_its_deadline(hass, cloud, hub_api, monkeypatch):
+    """The new token came, and one cloud's keys, but not the other cloud's: both are kept, and setup goes on with
+    the renewed key."""
+    import asyncio
+
+    monkeypatch.setattr("custom_components.cozify.hub.SESSION_SETUP_TIMEOUT_S", 0.1)
+    new_token = jwt(28)
+    cloud["refresh_session"].return_value = new_token
+
+    async def partly(token, into=None, wanted=None):
+        into[HUB_ID] = "new-hub-key"  # one cloud answered
+        await _never().wait()  # the other never does
+
+    cloud["get_all_hub_keys"].side_effect = partly
+    async with asyncio.timeout(2):
+        entry = await _loaded(hass, cloud_token=jwt(3), hub_token=jwt(-1))
+    assert (entry.data["cloud_token"], entry.data["hub_token"]) == (new_token, "new-hub-key")
+    assert entry.runtime_data.api._hub_token == "new-hub-key"
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_an_expired_key_not_renewed_in_time_retries_setup_without_reauth(hass, cloud, hub_api, monkeypatch):
+    import asyncio
+
+    monkeypatch.setattr("custom_components.cozify.hub.SESSION_SETUP_TIMEOUT_S", 0.05)
+
+    async def silent(token):
+        await _never().wait()
+
+    cloud["refresh_session"].side_effect = silent
+    entry = _entry(hass, cloud_token=jwt(20), hub_token=jwt(-1))
+    async with asyncio.timeout(2):
+        await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+    assert entry.state is ConfigEntryState.SETUP_RETRY
+    hub_api["get_devices"].assert_not_awaited()  # the hub was not asked with the dead key
+    assert not any(f["context"]["source"] == "reauth" for f in hass.config_entries.flow.async_progress())
+
+
+async def test_an_expired_key_with_the_cloud_down_retries_setup(hass, cloud, hub_api):
+    cloud["refresh_session"].side_effect = CozifyHubConnectionError("down")
+    entry = _entry(hass, cloud_token=jwt(20), hub_token=jwt(-1))
+    await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert entry.state is ConfigEntryState.SETUP_RETRY
+    hub_api["get_devices"].assert_not_awaited()
+
+
+async def test_a_valid_key_with_the_cloud_down_sets_up(hass, cloud, hub_api, monkeypatch):
+    """Only an expired key holds setup: a key still valid is used while the cloud is away."""
+    monkeypatch.setattr("custom_components.cozify.hub.SESSION_SETUP_TIMEOUT_S", 0.05)
+
+    async def silent(token):
+        await _never().wait()
+
+    cloud["refresh_session"].side_effect = silent
+    entry = await _loaded(hass, cloud_token=jwt(3), hub_token=jwt(3))
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+def test_the_setup_budget_fits_both_steps():
+    from custom_components.cozify.hub import connection
+
+    # the new token, then the keys: each from every cloud at once, one timeout each
+    assert 2 * connection.SESSION_SETUP_CLOUD_TIMEOUT.total < connection.SESSION_SETUP_TIMEOUT_S

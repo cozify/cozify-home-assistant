@@ -112,7 +112,8 @@ A Cozify HUB has no options.
 - The Cozify cloud's sign-in and the hub's key are valid for 28 days. While the hub is set up, Home Assistant renews
   both when either has less than 7 days left (checked at start and every 12 hours), for every hub of the same
   account at once. A failed renewal is tried again later and does not stop the hub; local use needs the cloud only
-  for this.
+  for this. At start Home Assistant waits up to 10 seconds for it; if the hub's key has already expired and the
+  cloud did not renew it in that time, the start is retried later instead of asking you to sign in again.
 - If the hub refuses the key, Home Assistant asks you to sign in again (Settings → Devices & services).
 - If the hub stops answering, its entities become unavailable. The log says so once, and once more when
   the hub is back, not on every poll. A device the hub reports unreachable is unavailable on its own.

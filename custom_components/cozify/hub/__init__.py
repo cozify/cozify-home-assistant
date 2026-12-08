@@ -35,8 +35,11 @@ from .connection import (
     LOCAL_SEARCH_INTERVAL,
     RETRY_AFTER_HONOURED,
     SESSION_CHECK_INTERVAL,
+    FAILED,
+    SESSION_SETUP_CLOUD_TIMEOUT,
     SESSION_SETUP_TIMEOUT_S,
     async_keep_session,
+    hub_key_expired,
     async_clear_refusal,
     async_find_local,
     async_refusal,
@@ -116,15 +119,25 @@ async def async_setup_entry(hass: HomeAssistant, entry: CozifyHubConfigEntry) ->
 
 
 async def _renew_session_first(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """At setup, renew the sign-in if due (connection.async_keep_session), waiting at most SESSION_SETUP_TIMEOUT_S:
-    a cloud that does not answer must not hold a local hub up. The periodic check tries again later."""
+    """At setup, renew the sign-in if due (connection.async_keep_session), waiting at most SESSION_SETUP_TIMEOUT_S
+    with a short timeout per cloud: a cloud that does not answer must not hold a local hub up, and the periodic
+    check tries again later. What was renewed before the deadline is kept.
+
+    When the renewal did not finish (no answer, or the deadline) and the stored hub key has expired, setup is
+    retried rather than asking the hub with a dead key, which would start a reauthentication. A cloud that refuses
+    the token goes on: the hub decides, and reauthentication follows if it refuses the key too.
+    """
     try:
         async with asyncio.timeout(SESSION_SETUP_TIMEOUT_S):
-            await async_keep_session(hass, entry)
+            result = await async_keep_session(hass, entry, timeout=SESSION_SETUP_CLOUD_TIMEOUT)
     except TimeoutError:
         _LOGGER.debug("Renewing the Cozify sign-in did not finish at setup; trying again later")
+        result = FAILED
     except Exception:  # best effort: setup goes on with the stored sign-in
         _LOGGER.exception("Unexpected error renewing the Cozify sign-in at setup")
+        result = FAILED
+    if result == FAILED and hub_key_expired(entry):
+        raise ConfigEntryNotReady("The hub key has expired and the Cozify cloud did not renew it yet")
 
 
 @callback

@@ -436,9 +436,11 @@ class CozifyHubAuth:
     """Sign in to the Cozify cloud and get the hubs' keys."""
 
     def __init__(self, session: aiohttp.ClientSession,
-                 api_environment: str = API_ENVIRONMENT_PRODUCTION, hub_version: str | None = None) -> None:
+                 api_environment: str = API_ENVIRONMENT_PRODUCTION, hub_version: str | None = None,
+                 timeout: aiohttp.ClientTimeout = TIMEOUT) -> None:
         self._session = session
         self._urls = cloud_urls(hub_version, api_environment)
+        self._timeout = timeout  # per cloud address; shorter where a caller has a budget (setup)
         self.all_keys_answered = True  # whether every cloud address answered the last get_all_hub_keys
 
     async def _call(self, method: str, path: str, *, data: str | None = None,
@@ -452,7 +454,7 @@ class CozifyHubAuth:
             last = base == urls[-1]
             try:
                 async with self._session.request(method, f"{base}{path}", data=data,
-                                                 headers=headers or {}, timeout=TIMEOUT) as resp:
+                                                 headers=headers or {}, timeout=self._timeout) as resp:
                     status = resp.status
                     if status in (401, 403, 404, 408) or status >= 500:
                         if not last:
@@ -494,10 +496,46 @@ class CozifyHubAuth:
         return token.strip().strip('"')
 
     async def refresh_session(self, cloud_token: str) -> str:
-        """A new cloud token for a valid one (``GET /user/refreshsession``; the classic cloud and One alike)."""
-        token = await self._call("GET", "/user/refreshsession", headers={"Authorization": cloud_token},
-                                 accept=lambda a: isinstance(a, str) and a.strip().strip('"').count(".") == 2)
-        return token.strip().strip('"')
+        """A new cloud token for a valid one (``GET /user/refreshsession``; the classic cloud and One alike).
+
+        Every cloud address is asked at once and the first new token wins (the others are cancelled), so a cloud
+        that does not answer costs no more than one timeout. Raises CozifyHubAuthError when a cloud refuses the
+        token and none gives a new one.
+        """
+        async def ask(base: str) -> str:
+            try:
+                async with self._session.get(f"{base}/user/refreshsession", headers={"Authorization": cloud_token},
+                                             timeout=self._timeout) as resp:
+                    if resp.status in (400, 401, 403):
+                        raise CozifyHubAuthError(f"The Cozify cloud refused the sign-in ({resp.status})")
+                    resp.raise_for_status()
+                    token = (await resp.text()).strip().strip('"')
+            except TimeoutError as err:
+                raise CozifyHubConnectionError("Timeout calling the Cozify cloud") from err
+            except aiohttp.ClientError as err:
+                raise CozifyHubConnectionError(f"Cozify cloud: {type(err).__name__}") from err
+            if token.count(".") != 2:
+                raise CozifyHubConnectionError("The Cozify cloud answered something that is not a token")
+            return token
+
+        tasks = [asyncio.create_task(ask(base)) for base in self._urls]
+        pending: set[asyncio.Task] = set(tasks)
+        errors: list[BaseException] = []
+        try:
+            while pending:
+                done, pending = await asyncio.wait(pending, return_when=asyncio.FIRST_COMPLETED)
+                for task in done:
+                    if task.exception() is None:
+                        return task.result()
+                    errors.append(task.exception())
+        finally:
+            for task in pending:
+                task.cancel()
+            await asyncio.gather(*pending, return_exceptions=True)
+            for task in tasks:
+                if task.done() and not task.cancelled():
+                    task.exception()
+        raise next((e for e in errors if isinstance(e, CozifyHubAuthError)), None) or errors[0]
 
     async def get_hub_keys(self, cloud_token: str) -> dict[str, str]:
         """The account's hubs: hub id → hub key."""
@@ -505,25 +543,44 @@ class CozifyHubAuth:
                                   accept=lambda a: isinstance(a, dict))
         return {k: v for k, v in answer.items() if isinstance(k, str) and isinstance(v, str) and v}
 
-    async def get_all_hub_keys(self, cloud_token: str) -> dict[str, str]:
+    async def get_all_hub_keys(self, cloud_token: str, into: dict[str, str] | None = None,
+                               wanted: Collection[str] | None = None) -> dict[str, str]:
         """The account's hub keys from every cloud address, merged: each cloud lists the hubs that talk to it.
-        An address that fails is skipped."""
-        keys: dict[str, str] = {}
+        An address that fails is skipped.
+
+        The addresses are asked at once. Keys go into ``into`` as each address answers, so a caller cancelled at
+        its deadline keeps what had come. With ``wanted`` the call ends as soon as every wanted hub has a key.
+        """
+        keys: dict[str, str] = {} if into is None else into
+        wanted = set(wanted or ())
         self.all_keys_answered = True
-        for base in self._urls:
+
+        async def ask(base: str) -> None:
             try:
                 async with self._session.get(f"{base}/user/hubkeys", headers={"Authorization": cloud_token},
-                                             timeout=TIMEOUT) as resp:
+                                             timeout=self._timeout) as resp:
                     if resp.status < 400:
                         answer = await resp.json(content_type=None)
                         if not isinstance(answer, dict):  # null, a list, a number: not an answer
                             raise ValueError("not a key list")
-                        keys.update({k: v for k, v in answer.items() if isinstance(k, str) and isinstance(v, str) and v})
+                        for hub_id, key in answer.items():
+                            if isinstance(hub_id, str) and isinstance(key, str) and key:
+                                keys.setdefault(hub_id, key)
                     else:
                         self.all_keys_answered = False
             except (TimeoutError, aiohttp.ClientError, ValueError) as err:
                 _LOGGER.debug("Hub keys from %s: %s", base, err)
                 self.all_keys_answered = False
+
+        tasks = [asyncio.create_task(ask(base)) for base in self._urls]
+        pending: set[asyncio.Task] = set(tasks)
+        try:
+            while pending and not (wanted and wanted <= keys.keys()):
+                _, pending = await asyncio.wait(pending, return_when=asyncio.FIRST_COMPLETED)
+        finally:
+            for task in pending:
+                task.cancel()
+            await asyncio.gather(*pending, return_exceptions=True)
         return keys
 
     async def get_lan_addresses(self, cloud_token: str) -> list[str]:
