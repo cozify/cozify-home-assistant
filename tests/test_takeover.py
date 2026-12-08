@@ -42,7 +42,7 @@ def _han_1_1(hass, tmp_path, options=None, entry_id=HAN_ID, title="Cozify HAN"):
                           data={"host": "192.0.2.10"}, options=HAN_OPTIONS if options is None else options)
     han.add_to_hass(hass)
     dev = dr.async_get(hass).async_get_or_create(config_entry_id=entry_id, name=title,
-                                                 identifiers={("cozify_han", f"SN-A01-{entry_id[-4:]}")})
+                                                 identifiers={("cozify_han", f"SN-TEST-{entry_id[-4:]}")})
     reg = er.async_get(hass)
     for key in METER_KEYS:
         e = reg.async_get_or_create("sensor", "cozify_han", f"{entry_id}_{key}", config_entry=han, device_id=dev.id,
