@@ -48,11 +48,33 @@
           "email": "E-postadress"
         }
       },
+      "hub_account": {
+        "title": "Anslut en Cozify HUB",
+        "description": "Välj ett Cozify-konto som Home Assistant redan är inloggad på (ingen inloggningskod behövs), eller ange e-postadressen till ett annat konto.",
+        "data": {
+          "account": "Inloggat konto",
+          "email": "Eller ett annat kontos e-postadress"
+        },
+        "data_description": {
+          "email": "En inloggningskod skickas dit."
+        }
+      },
       "hub_discovery": {
         "title": "Cozify HUB hittades",
         "description": "Cozify HUB {hub_name} hittades på {host}. Ange e-postadressen till det Cozify-konto som HUB:en hör till. En inloggningskod skickas dit.",
         "data": {
           "email": "E-postadress"
+        }
+      },
+      "hub_discovery_account": {
+        "title": "Cozify HUB hittades",
+        "description": "Cozify HUB {hub_name} hittades på {host}. Välj det Cozify-konto som HUB:en hör till, om Home Assistant redan är inloggad på det (ingen inloggningskod behövs), eller ange e-postadressen till ett annat konto.",
+        "data": {
+          "account": "Inloggat konto",
+          "email": "Eller ett annat kontos e-postadress"
+        },
+        "data_description": {
+          "email": "En inloggningskod skickas dit."
         }
       },
       "otp": {
@@ -217,6 +239,7 @@
       "no_hubs": "Inga HUB-enheter hittades på kontot.",
       "unknown": "Oväntat fel. Se loggarna.",
       "invalid_email": "Cozify-molnet godkände inte den här e-postadressen.",
+      "account_signed_out": "Inloggningen för det här kontot har gått ut. En inloggningskod skickas till adressen nedan.",
       "hub_not_on_account": "En HUB svarar på den här adressen, men den finns inte på det Cozify-konto du loggade in med.",
       "hub_not_found": "Ingenting svarar på den här adressen. Kontrollera IP-adressen och att HUB:en finns i samma nätverk som Home Assistant.",
       "not_a_hub": "Något svarar på den här adressen, men det är inte en Cozify HUB.",

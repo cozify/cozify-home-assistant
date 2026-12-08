@@ -48,11 +48,33 @@
           "email": "E-mail address"
         }
       },
+      "hub_account": {
+        "title": "Connect a Cozify HUB",
+        "description": "Choose a Cozify account Home Assistant is signed in to already (no sign-in code needed), or enter the e-mail address of another account.",
+        "data": {
+          "account": "Signed-in account",
+          "email": "Or another account's e-mail address"
+        },
+        "data_description": {
+          "email": "A sign-in code is sent to it."
+        }
+      },
       "hub_discovery": {
         "title": "Cozify HUB found",
         "description": "Found the Cozify HUB {hub_name} at {host}. Enter the e-mail address of the Cozify account the hub belongs to. A sign-in code is sent to it.",
         "data": {
           "email": "E-mail address"
+        }
+      },
+      "hub_discovery_account": {
+        "title": "Cozify HUB found",
+        "description": "Found the Cozify HUB {hub_name} at {host}. Choose the Cozify account the hub belongs to, if Home Assistant is signed in to it already (no sign-in code needed), or enter the e-mail address of another account.",
+        "data": {
+          "account": "Signed-in account",
+          "email": "Or another account's e-mail address"
+        },
+        "data_description": {
+          "email": "A sign-in code is sent to it."
         }
       },
       "otp": {
@@ -217,6 +239,7 @@
       "no_hubs": "No HUBs were found on the account.",
       "unknown": "Unexpected error. See the logs.",
       "invalid_email": "The Cozify cloud did not accept this e-mail address.",
+      "account_signed_out": "The sign-in of this account has expired. A sign-in code is sent to the address below.",
       "hub_not_on_account": "This HUB answers at this address, but it is not on the Cozify account you signed in with.",
       "hub_not_found": "Nothing answers at this address. Check the IP address and that the HUB is on the same network as Home Assistant.",
       "not_a_hub": "Something answers at this address, but it is not a Cozify HUB.",

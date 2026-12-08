@@ -48,11 +48,33 @@
           "email": "Sähköpostiosoite"
         }
       },
+      "hub_account": {
+        "title": "Yhdistä Cozify HUB",
+        "description": "Valitse Cozify-tili, jolle Home Assistant on jo kirjautunut (kirjautumiskoodia ei tarvita), tai anna toisen tilin sähköpostiosoite.",
+        "data": {
+          "account": "Kirjautunut tili",
+          "email": "Tai toisen tilin sähköpostiosoite"
+        },
+        "data_description": {
+          "email": "Kirjautumiskoodi lähetetään siihen."
+        }
+      },
       "hub_discovery": {
         "title": "Cozify HUB löytyi",
         "description": "Cozify HUB {hub_name} löytyi osoitteesta {host}. Anna sen Cozify-tilin sähköpostiosoite, jolle HUB kuuluu. Saat kirjautumiskoodin sähköpostiisi.",
         "data": {
           "email": "Sähköpostiosoite"
+        }
+      },
+      "hub_discovery_account": {
+        "title": "Cozify HUB löytyi",
+        "description": "Cozify HUB {hub_name} löytyi osoitteesta {host}. Valitse Cozify-tili, jolle HUB kuuluu, jos Home Assistant on jo kirjautunut sille (kirjautumiskoodia ei tarvita), tai anna toisen tilin sähköpostiosoite.",
+        "data": {
+          "account": "Kirjautunut tili",
+          "email": "Tai toisen tilin sähköpostiosoite"
+        },
+        "data_description": {
+          "email": "Kirjautumiskoodi lähetetään siihen."
         }
       },
       "otp": {
@@ -217,6 +239,7 @@
       "no_hubs": "Tililtä ei löytynyt HUB-laitteita.",
       "unknown": "Odottamaton virhe. Tarkista lokit.",
       "invalid_email": "Cozify-pilvi ei hyväksynyt tätä sähköpostiosoitetta.",
+      "account_signed_out": "Tämän tilin kirjautuminen on vanhentunut. Kirjautumiskoodi lähetetään alla olevaan osoitteeseen.",
       "hub_not_on_account": "Osoitteessa vastaa HUB, mutta se ei ole Cozify-tilillä, jolla kirjauduit.",
       "hub_not_found": "Osoitteessa ei vastaa mikään. Tarkista IP-osoite ja että HUB on samassa verkossa kuin Home Assistant.",
       "not_a_hub": "Osoitteessa vastaa jokin laite, mutta se ei ole Cozify HUB.",

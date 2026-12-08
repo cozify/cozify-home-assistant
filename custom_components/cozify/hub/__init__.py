@@ -33,6 +33,8 @@ from homeassistant.exceptions import ConfigEntryNotReady
 from .connection import (
     LOCAL_SEARCH_INTERVAL,
     RETRY_AFTER_HONOURED,
+    SESSION_CHECK_INTERVAL,
+    async_keep_session,
     async_clear_refusal,
     async_find_local,
     async_refusal,
@@ -104,7 +106,19 @@ async def async_setup_entry(hass: HomeAssistant, entry: CozifyHubConfigEntry) ->
     changed(None)  # a change while the platforms were set up, before the listener
     if connection_mode == CONNECTION_MODE_CLOUD:
         _search_local_periodically(hass, entry)
+    _keep_session_periodically(hass, entry)
     return True
+
+
+@callback
+def _keep_session_periodically(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Renew the cloud token and hub key before they expire: now, and every SESSION_CHECK_INTERVAL."""
+    async def check(now: datetime | None = None) -> None:
+        await async_keep_session(hass, entry)
+
+    entry.async_create_background_task(hass, check(), "Cozify HUB sign-in renewal")
+    entry.async_on_unload(async_track_time_interval(
+        hass, check, SESSION_CHECK_INTERVAL, name="Cozify HUB sign-in renewal", cancel_on_shutdown=True))
 
 
 @callback

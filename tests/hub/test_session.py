@@ -1,0 +1,234 @@
+"""Signing in once: the accounts other hub entries are signed in with are offered when a hub is added, and the
+cloud token and hub keys are renewed before they expire (placeholder data only)."""
+import base64
+from datetime import timedelta
+from ipaddress import ip_address
+import json
+
+from homeassistant import config_entries
+from homeassistant.config_entries import ConfigEntryState
+from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.helpers.service_info.zeroconf import ZeroconfServiceInfo
+from homeassistant.util import dt as dt_util
+
+from custom_components.cozify.hub.api import CozifyHubAuthError, CozifyHubConnectionError, token_expiry
+
+from ..common import MockConfigEntry, async_fire_time_changed
+from .conftest import EMAIL, HUB_ID, HUB_VERSION, entry_data, hub_form
+
+DOMAIN = "cozify"
+OTHER_ID = "00000000-0000-0000-0000-000000000002"
+OTHER_IP = "192.0.2.76"
+OTHER_EMAIL = "other@example.com"
+
+
+def jwt(days: float | None, **claims) -> str:
+    """A token in the cloud's shape (placeholder signature), expiring in so many days."""
+    def part(data):
+        return base64.urlsafe_b64encode(json.dumps(data).encode()).decode().rstrip("=")
+    if days is not None:
+        claims["exp"] = int((dt_util.utcnow() + timedelta(days=days)).timestamp())
+    return f"{part({'alg': 'HS512'})}.{part(claims)}.c2lnbmF0dXJl"
+
+
+def test_token_expiry():
+    token = jwt(28)
+    assert abs(token_expiry(token) - (dt_util.utcnow() + timedelta(days=28))) < timedelta(seconds=2)
+    assert token_expiry(jwt(None)) is None and token_expiry("not-a-jwt") is None and token_expiry(None) is None
+
+
+# ── adding a hub with an account signed in already ──
+
+def _entry(hass, **over):
+    entry = MockConfigEntry(domain=DOMAIN, unique_id=over.get("hub_id", HUB_ID), data=entry_data(**over))
+    entry.add_to_hass(hass)
+    return entry
+
+
+def _other_found(cloud):
+    cloud["get_hub_keys"].return_value = {HUB_ID: "hub-key", OTHER_ID: "other-key"}
+    cloud["get_all_hub_keys"].return_value = {HUB_ID: "hub-key", OTHER_ID: "other-key"}
+    cloud["get_lan_addresses"].return_value = [OTHER_IP]
+    cloud["get_hub_info_local"].side_effect = lambda host, **kw: (
+        {"reachable": True, "online": True, "hubId": OTHER_ID, "name": "Garage", "version": HUB_VERSION})
+
+
+async def _unload(hass, result):
+    await hass.async_block_till_done()
+    assert await hass.config_entries.async_unload(result["result"].entry_id)
+    await hass.async_block_till_done()
+
+
+async def test_a_signed_in_account_adds_a_hub_without_a_code(hass, cloud, hub_api):
+    token = jwt(20)
+    _entry(hass, cloud_token=token)
+    _other_found(cloud)
+    result = await hub_form(hass)
+    assert result["step_id"] == "hub_account"
+    options = result["data_schema"].schema["account"].config["options"]
+    assert options == [{"value": EMAIL, "label": EMAIL}]
+    assert token not in str(result)  # never shown
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {"account": EMAIL})
+    assert result["step_id"] == "pick_hub"  # with a hub set up already the list is shown
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {"hub_id": OTHER_ID})
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["data"]["hub_id"] == OTHER_ID and result["data"]["hub_token"] == "other-key"
+    assert (result["data"]["email"], result["data"]["cloud_token"]) == (EMAIL, token)
+    cloud["get_hub_keys"].assert_awaited_with(token)
+    cloud["request_otp"].assert_not_awaited()
+    await _unload(hass, result)
+
+
+async def test_the_newest_token_of_an_account_is_used(hass, cloud, hub_api):
+    older, newer = jwt(5), jwt(25)
+    _entry(hass, cloud_token=older)
+    _entry(hass, hub_id=OTHER_ID, cloud_token=newer)
+    cloud["get_hub_keys"].return_value = {}
+    cloud["get_all_hub_keys"].return_value = {}
+    result = await hub_form(hass)
+    await hass.config_entries.flow.async_configure(result["flow_id"], {"account": EMAIL})
+    cloud["get_hub_keys"].assert_awaited_with(newer)
+
+
+async def test_a_refused_sign_in_asks_the_code_for_that_address(hass, cloud):
+    _entry(hass, cloud_token=jwt(-1))
+    cloud["get_hub_keys"].side_effect = CozifyHubAuthError("expired")
+    result = await hub_form(hass)
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {"account": EMAIL})
+    assert result["step_id"] == "hub" and result["errors"] == {"base": "account_signed_out"}
+    assert result["data_schema"]({})["email"] == EMAIL
+    cloud["get_hub_keys"].side_effect = None
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {"email": EMAIL})
+    assert result["step_id"] == "otp"
+    cloud["request_otp"].assert_awaited_once_with(EMAIL)
+
+
+async def test_another_account_signs_in_with_a_code(hass, cloud):
+    _entry(hass, cloud_token=jwt(20))
+    result = await hub_form(hass)
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {"email": f" {OTHER_EMAIL} "})
+    assert result["step_id"] == "otp" and result["description_placeholders"] == {"email": OTHER_EMAIL}
+    cloud["request_otp"].assert_awaited_once_with(OTHER_EMAIL)
+
+
+async def test_nothing_chosen(hass, cloud):
+    _entry(hass, cloud_token=jwt(20))
+    result = await hub_form(hass)
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
+    assert result["step_id"] == "hub_account" and result["errors"] == {"base": "no_choice"}
+
+
+async def test_cloud_down_with_a_signed_in_account(hass, cloud):
+    _entry(hass, cloud_token=jwt(20))
+    cloud["get_hub_keys"].side_effect = CozifyHubConnectionError("down")
+    result = await hub_form(hass)
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {"account": EMAIL})
+    assert result["step_id"] == "hub_account" and result["errors"] == {"base": "cannot_connect"}
+
+
+async def test_without_hub_entries_the_email_is_asked(hass, cloud):
+    result = await hub_form(hass)
+    assert result["step_id"] == "hub"
+
+
+async def test_a_discovered_hub_offers_the_signed_in_account(hass, cloud, hub_api):
+    _entry(hass, cloud_token=jwt(20))
+    _other_found(cloud)
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_ZEROCONF},
+        data=ZeroconfServiceInfo(ip_address=ip_address(OTHER_IP), ip_addresses=[ip_address(OTHER_IP)], port=8893,
+                                 hostname="cozify-hub.local.", type="_cozify._tcp.local.",
+                                 name="cozify-hub._cozify._tcp.local.", properties={"Cozify Hub": None}))
+    assert result["step_id"] == "hub_discovery_account"
+    assert result["description_placeholders"] == {"hub_name": "Garage", "host": OTHER_IP}
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {"account": EMAIL})
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert (result["data"]["hub_id"], result["data"]["hub_host"]) == (OTHER_ID, OTHER_IP)
+    cloud["request_otp"].assert_not_awaited()
+    await _unload(hass, result)
+
+
+# ── renewing the sign-in ──
+
+async def _loaded(hass, **over):
+    entry = _entry(hass, **over)
+    await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert entry.state is ConfigEntryState.LOADED
+    return entry
+
+
+async def test_a_token_near_its_expiry_is_renewed_for_every_hub_of_the_account(hass, cloud, hub_api):
+    other = _entry(hass, hub_id=OTHER_ID, hub_token="other-key", cloud_token="old-token")
+    stranger = _entry(hass, hub_id="00000000-0000-0000-0000-000000000003", email=OTHER_EMAIL,
+                      cloud_token="their-token", hub_token="their-key")
+    new_token = jwt(28)
+    cloud["refresh_session"].return_value = new_token
+    cloud["get_all_hub_keys"].return_value = {HUB_ID: "new-hub-key", OTHER_ID: "new-other-key"}
+    entry = await _loaded(hass, cloud_token=jwt(3), hub_token=jwt(20))
+    assert (entry.data["cloud_token"], entry.data["hub_token"]) == (new_token, "new-hub-key")
+    assert (other.data["cloud_token"], other.data["hub_token"]) == (new_token, "new-other-key")
+    assert (stranger.data["cloud_token"], stranger.data["hub_token"]) == ("their-token", "their-key")
+    api = entry.runtime_data.api
+    assert (api._cloud_token, api._hub_token) == (new_token, "new-hub-key")  # used from now on
+    cloud["get_all_hub_keys"].assert_awaited_with(new_token)
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_a_hub_key_near_its_expiry_renews_too(hass, cloud, hub_api):
+    cloud["get_all_hub_keys"].return_value = {HUB_ID: "new-hub-key"}
+    old = jwt(25)
+    entry = await _loaded(hass, cloud_token=old, hub_token=jwt(6))
+    cloud["refresh_session"].assert_awaited_once_with(old)
+    assert entry.data["hub_token"] == "new-hub-key"
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_nothing_is_renewed_far_from_expiry_or_without_one(hass, cloud, hub_api):
+    entry = await _loaded(hass, cloud_token=jwt(20), hub_token=jwt(20))
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    entry = MockConfigEntry(domain=DOMAIN, unique_id=OTHER_ID, data=entry_data(hub_id=OTHER_ID))  # no exp at all
+    entry.add_to_hass(hass)
+    await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    cloud["refresh_session"].assert_not_awaited()
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_a_failed_renewal_keeps_polling_and_tries_again(hass, cloud, hub_api, freezer, caplog):
+    cloud["refresh_session"].side_effect = CozifyHubConnectionError("down")
+    token = jwt(3)
+    entry = await _loaded(hass, cloud_token=token, hub_token=jwt(3))
+    assert entry.data["cloud_token"] == token
+    assert not any(f["context"]["source"] == "reauth" for f in hass.config_entries.flow.async_progress())
+    assert "Renewing the Cozify sign-in failed" in caplog.text and token not in caplog.text
+    cloud["refresh_session"].side_effect = None
+    cloud["refresh_session"].return_value = new = jwt(28)
+    cloud["get_all_hub_keys"].return_value = {HUB_ID: "new-hub-key"}
+    freezer.tick(timedelta(hours=12, minutes=1))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert cloud["refresh_session"].await_count == 2
+    assert entry.data["cloud_token"] == new and entry.state is ConfigEntryState.LOADED
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_a_refused_renewal_does_not_start_reauth(hass, cloud, hub_api):
+    cloud["refresh_session"].side_effect = CozifyHubAuthError("expired")
+    entry = await _loaded(hass, cloud_token=jwt(-1), hub_token=jwt(-1))
+    assert entry.state is ConfigEntryState.LOADED  # the hub still takes its key: keep polling
+    assert not any(f["context"]["source"] == "reauth" for f in hass.config_entries.flow.async_progress())
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_refresh_session_at_the_http_level(hass, aioclient_mock):
+    from custom_components.cozify.hub.api import CozifyHubAuth
+
+    new = jwt(28)
+    aioclient_mock.get("https://cloudapi.cozify.io/ui/0.2/user/refreshsession", text=f'"{new}"')
+    session = aioclient_mock.create_session(hass.loop)
+    try:
+        assert await CozifyHubAuth(session).refresh_session("old-token") == new
+        assert aioclient_mock.mock_calls[0][3]["Authorization"] == "old-token"
+    finally:
+        await session.close()

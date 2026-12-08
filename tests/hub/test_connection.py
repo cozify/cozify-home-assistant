@@ -599,6 +599,8 @@ CANDIDATES = [f"198.51.100.{i}" for i in range(249)]  # as many as one shared pu
 
 @pytest.fixture
 def many(monkeypatch):
+    monkeypatch.setattr(CozifyHubAuth, "_search_resume", {})
+
     def setup(hubs, deadline=0.3, delay=0.0, stale=3600):
         lan = _Lan(hubs, delay, stale)
         monkeypatch.setattr(CozifyHubAuth, "get_lan_addresses", AsyncMockList(CANDIDATES))
@@ -613,27 +615,68 @@ def AsyncMockList(value):
     return AsyncMock(return_value=list(value))
 
 
-async def test_many_candidates_are_asked_a_few_at_a_time_and_stop_at_the_hub(hass, many):
-    lan = many({CANDIDATES[40]: HUB_ID, CANDIDATES[200]: OTHER_ID}, deadline=5, stale=0.01)
-    found = await CozifyHubAuth(None).find_hubs("cloud-token", wanted={HUB_ID})
-    assert found == {HUB_ID: (CANDIDATES[40], {"reachable": True, "online": True, "hubId": HUB_ID})}
-    assert lan.most <= hub_api_module.SEARCH_CONCURRENCY
-    assert CANDIDATES[200] not in lan.asked  # stopped once the hub looked for answered
-
-
-async def test_many_candidates_end_at_the_deadline(hass, many):
+async def test_many_candidates_are_asked_at_once_newest_first_and_stop_at_the_hub(hass, many):
+    """As at an office: about 250 rows, oldest first, the live hubs nearly all at the end."""
     import asyncio
 
-    lan = many({CANDIDATES[240]: HUB_ID}, deadline=0.2)
+    hubs = {CANDIDATES[i]: OTHER_ID for i in (93, 162, *range(203, 230))}
+    hubs[CANDIDATES[235]] = HUB_ID
+    lan = many(hubs, deadline=5, delay=0.05)
+    loop = asyncio.get_running_loop()
+    began = loop.time()
+    found = await CozifyHubAuth(None).find_hubs("cloud-token", wanted={HUB_ID})
+    assert loop.time() - began < 1  # the hub answered: no wait for the stale rows
+    assert found[HUB_ID][0] == CANDIDATES[235]
+    assert lan.asked[0] == CANDIDATES[-1]  # newest first
+    assert lan.most == len(CANDIDATES) <= hub_api_module.SEARCH_CONCURRENCY  # all at once
+    assert lan.running == 0  # the rest were cancelled
+
+
+async def test_a_search_that_hits_the_deadline_resumes_where_it_stopped(hass, many, monkeypatch):
+    import asyncio
+
+    monkeypatch.setattr(hub_api_module, "SEARCH_CONCURRENCY", 10)
+    lan = many({CANDIDATES[0]: HUB_ID}, deadline=0.2)  # the oldest row, and every other row silent
     async with asyncio.timeout(1):
-        found = await CozifyHubAuth(None).find_hubs("cloud-token", wanted={HUB_ID})
-    assert found == {}  # its turn never came before the deadline: the next search tries again
-    assert len(lan.asked) == hub_api_module.SEARCH_CONCURRENCY and lan.running == 0  # the rest were cancelled
+        assert await CozifyHubAuth(None).find_hubs("cloud-token", wanted={HUB_ID}) == {}
+    assert lan.asked == CANDIDATES[::-1][:10] and lan.running == 0
+    lan.asked.clear()
+    await CozifyHubAuth(None).find_hubs("cloud-token", wanted={HUB_ID})
+    assert lan.asked == CANDIDATES[::-1][10:20]  # not the same prefix again
+    lan.asked.clear()
+    await CozifyHubAuth(None).find_hubs("cloud-token", wanted={OTHER_ID})  # another hub: from the newest
+    assert lan.asked[0] == CANDIDATES[-1]
 
 
-async def test_without_a_wanted_hub_every_hub_answering_is_kept(hass, many):
+async def test_without_a_wanted_hub_every_hub_answering_is_kept_the_newest_address(hass, many):
     lan = many({CANDIDATES[3]: HUB_ID, CANDIDATES[5]: OTHER_ID, CANDIDATES[7]: HUB_ID}, deadline=5, stale=0.001)
     found = await CozifyHubAuth(None).find_hubs("cloud-token")
     assert {hub_id: address for hub_id, (address, _) in found.items()} == {
-        HUB_ID: CANDIDATES[3], OTHER_ID: CANDIDATES[5]}
-    assert len(lan.asked) == len(CANDIDATES) and lan.most <= hub_api_module.SEARCH_CONCURRENCY
+        HUB_ID: CANDIDATES[7], OTHER_ID: CANDIDATES[5]}
+    assert len(lan.asked) == len(CANDIDATES)
+
+
+async def test_overlapping_requests_each_fail_over_on_their_own(session, aioclient_mock):
+    """A poll and an action both refused by the old cloud: both go on to the other one, neither fails."""
+    import asyncio
+
+    from ..common import AiohttpClientMockResponse
+
+    both_sent = asyncio.Event()
+    sent = []
+
+    async def not_connected(method, url, data):  # answers only once both requests are on their way
+        sent.append(url)
+        if len(sent) == 2:
+            both_sent.set()
+        await both_sent.wait()
+        return AiohttpClientMockResponse(method, url, status=400, text=NOT_CONNECTED["text"])
+
+    aioclient_mock.get(f"{NEW}/hub/remote/cc/1.14/devices", side_effect=not_connected)
+    aioclient_mock.put(f"{NEW}/hub/remote/cc/1.14/devices/command", side_effect=not_connected)
+    aioclient_mock.get(f"{OLD}/hub/remote/cc/1.14/devices", json={"d": {}})
+    aioclient_mock.put(f"{OLD}/hub/remote/cc/1.14/devices/command", json={})
+    api = cloud_api(session)
+    devices, _ = await asyncio.gather(api.get_devices(), api.turn_on("dev-1"))
+    assert devices == {"d": {}} and api.cloud_url == OLD
+    assert sum(str(c[1]).startswith(NEW.split("/ui/")[0]) for c in aioclient_mock.mock_calls) == 2

@@ -14,9 +14,15 @@
   in hass.data, so it carries over setup retries (each makes a new coordinator). From Home Assistant 2026.12 the
   setup retry waits that long itself (ConfigEntryNotReady retry_after); before, a retry before the wait is over only
   looks for the hub locally. Unloading a loaded entry forgets the refusals: the next setup asks at once.
+- The cloud token and the hub key expire (28 days on the classic cloud). While an entry is loaded, at setup and every
+  SESSION_CHECK_INTERVAL, a token or key that expires within SESSION_RENEW_BEFORE is renewed: a new cloud token from
+  ``/user/refreshsession``, then the account's hub keys again. Every hub entry of the same account takes the new
+  token and its own new key. A failure is logged and tried again at the next check; it never stops the polling, and
+  reauthentication starts only when the hub or the relay itself refuses an expired key.
 """
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 import inspect
@@ -30,23 +36,29 @@ from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.util import dt as dt_util
 
-from .api import CozifyHubAuth
+from .api import CozifyHubApiError, CozifyHubAuth, token_expiry
 from .const import (
     API_ENVIRONMENT_PRODUCTION,
     CONF_API_ENVIRONMENT,
     CONF_CLOUD_TOKEN,
     CONF_CONNECTION_MODE,
+    CONF_EMAIL,
     CONF_HUB_HOST,
     CONF_HUB_ID,
     CONF_HUB_NAME,
+    CONF_HUB_TOKEN,
     CONF_HUB_VERSION,
     CONNECTION_MODE_LOCAL,
     DOMAIN,
+    KIND,
+    KIND_HUB,
 )
 
 _LOGGER = logging.getLogger(__name__)
 
 LOCAL_SEARCH_INTERVAL = timedelta(minutes=10)
+SESSION_CHECK_INTERVAL = timedelta(hours=12)
+SESSION_RENEW_BEFORE = timedelta(days=7)
 # After the relay refuses (402/403): 10 min, 20, 40, then every hour. It only changes when remote use is turned on
 # for the hub, and the entry turns local by itself as soon as the hub is found.
 REMOTE_REFUSED_FIRST = timedelta(minutes=10)
@@ -156,3 +168,55 @@ def async_raise_remote_issue(hass: HomeAssistant, entry: ConfigEntry, reason: st
 def async_clear_remote_issues(hass: HomeAssistant, entry: ConfigEntry) -> None:
     for reason in REMOTE_ISSUES:
         ir.async_delete_issue(hass, DOMAIN, _issue_id(reason, entry))
+
+
+def _account(entry: ConfigEntry) -> str:
+    return str(entry.data.get(CONF_EMAIL) or "").strip().lower()
+
+
+def same_account_entries(hass: HomeAssistant, entry: ConfigEntry) -> list[ConfigEntry]:
+    """The hub entries signed in with the same account as this one (by e-mail), this one included."""
+    account = _account(entry)
+    return [e for e in hass.config_entries.async_entries(DOMAIN)
+            if e.data.get(KIND) == KIND_HUB and (e.entry_id == entry.entry_id or (account and _account(e) == account))]
+
+
+def _expires_soon(token: str | None, now) -> bool:
+    expiry = token_expiry(token)
+    return expiry is not None and expiry - now < SESSION_RENEW_BEFORE
+
+
+async def async_keep_session(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    """Renew the entry's cloud token and hub key if either expires within SESSION_RENEW_BEFORE. True if renewed.
+
+    Failures are logged and left for the next check: local polling needs neither until the hub refuses its key.
+    """
+    lock = hass.data.setdefault(DOMAIN, {}).setdefault("hub_session_locks", {}).setdefault(
+        _account(entry) or entry.entry_id, asyncio.Lock())
+    async with lock:  # entries of one account renew once; the others then see the new token
+        token, key = entry.data.get(CONF_CLOUD_TOKEN), entry.data.get(CONF_HUB_TOKEN)
+        now = dt_util.utcnow()
+        if not token or not (_expires_soon(token, now) or _expires_soon(key, now)):
+            return False
+        auth = CozifyHubAuth(async_get_clientsession(hass),
+                             entry.data.get(CONF_API_ENVIRONMENT, API_ENVIRONMENT_PRODUCTION),
+                             hub_version=entry.data.get(CONF_HUB_VERSION))
+        try:
+            token = await auth.refresh_session(token)
+            keys = await auth.get_all_hub_keys(token)
+        except CozifyHubApiError as err:
+            _LOGGER.warning("Renewing the Cozify sign-in failed, trying again in %s: %s", SESSION_CHECK_INTERVAL, err)
+            return False
+        renewed = 0
+        for other in same_account_entries(hass, entry):
+            hub_id = other.data.get(CONF_HUB_ID) or other.unique_id
+            new_key = keys.get(hub_id) if hub_id else None
+            hass.config_entries.async_update_entry(other, data={
+                **other.data, CONF_CLOUD_TOKEN: token, **({CONF_HUB_TOKEN: new_key} if new_key else {})})
+            if (runtime := getattr(other, "runtime_data", None)) is not None and hasattr(runtime, "api"):
+                runtime.api.set_tokens(token, new_key)
+            renewed += 1
+            if not new_key:
+                _LOGGER.warning("The renewed hub keys did not include a hub of this account; its key is kept")
+        _LOGGER.info("Cozify sign-in renewed for %d hub entr%s", renewed, "y" if renewed == 1 else "ies")
+        return True

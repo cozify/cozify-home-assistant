@@ -17,6 +17,7 @@ from homeassistant.helpers.service_info.zeroconf import ZeroconfServiceInfo
 
 from .api import (
     CozifyHubApiError,
+    token_expiry,
     CozifyHubAuth,
     CozifyHubAuthError,
     CozifyHubConnectionError,
@@ -47,12 +48,16 @@ _LOGGER = logging.getLogger(__name__)
 
 DEFAULT_NAME = "Cozify HUB"
 CONF_HUB_IP = "hub_ip"
+CONF_ACCOUNT = "account"
 
 
 class HubFlow:
     """The config flow steps of a Cozify HUB (mixed into the integration's config flow).
 
-    1. E-mail of the Cozify account; the cloud mails a one-time code.
+    1. With other hubs set up, the accounts they are signed in with are offered first (by e-mail; the token is never
+       shown): one of them signs in with its stored token, without a code. Another account, or a stored token the
+       cloud refuses, goes on with the e-mail. Otherwise: e-mail of the Cozify account; the cloud mails a one-time
+       code.
     2. The code; the cloud returns the account's hub keys. Both cloud addresses are asked and their lists merged:
        each lists the hubs that talk to it, and the account and the sign-in are the same on both.
     3. The hubs on the account that are not set up yet (by hub id, the entry's unique id) are looked for on the local
@@ -86,6 +91,7 @@ class HubFlow:
         self._remote_info: dict[str, Any] | None = None  # the chosen hub's /hub answer through the cloud relay
         self._remote_cloud: str | None = None  # the cloud whose relay gave it
         self._hub_ip_error: str | None = None  # why the address is asked for, shown with the empty form
+        self._account_asked = False  # the signed-in accounts were offered (or there were none)
 
     def _auth(self) -> CozifyHubAuth:
         """One client for the whole flow, so every step talks to the cloud address that answered first."""
@@ -150,26 +156,101 @@ class HubFlow:
 
     # ── 1–2: signing in ──
 
-    async def async_step_hub(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        """Step 1: the account's e-mail address."""
-        errors: dict[str, str] = {}
-        if user_input is not None:
-            email = user_input[CONF_EMAIL].strip()
-            try:
-                await self._auth().request_otp(email)
-            except CozifyHubAuthError:
-                errors["base"] = "invalid_email"
-            except CozifyHubConnectionError as err:
-                _LOGGER.debug("Requesting the sign-in code failed: %s", err)
-                errors["base"] = "cannot_connect"
-            except Exception:
-                _LOGGER.exception("Unexpected error requesting the sign-in code")
-                errors["base"] = "unknown"
-            else:
-                self._email = email
-                return await self.async_step_otp()
+    def _signed_in_accounts(self) -> dict[str, str]:
+        """The accounts other Cozify HUB entries are signed in with: e-mail → its newest cloud token."""
+        accounts: dict[str, str] = {}
+        for entry in self._async_current_entries(include_ignore=False):
+            email, token = entry.data.get(CONF_EMAIL), entry.data.get(CONF_CLOUD_TOKEN)
+            if entry.data.get(KIND) != KIND_HUB or not isinstance(email, str) or not email or not token:
+                continue
+            known = accounts.get(email)
+            newest = token_expiry(token)
+            if known is None or (newest is not None and newest > (token_expiry(known) or newest)):
+                accounts[email] = token
+        return accounts
 
+    async def _send_code(self, email: str, errors: dict[str, str]) -> ConfigFlowResult | None:
+        """Ask the cloud to mail a sign-in code; the code step, or None with the error set."""
+        try:
+            await self._auth().request_otp(email)
+        except CozifyHubAuthError:
+            errors["base"] = "invalid_email"
+        except CozifyHubConnectionError as err:
+            _LOGGER.debug("Requesting the sign-in code failed: %s", err)
+            errors["base"] = "cannot_connect"
+        except Exception:
+            _LOGGER.exception("Unexpected error requesting the sign-in code")
+            errors["base"] = "unknown"
+        else:
+            self._email = email
+            return await self.async_step_otp()
+        return None
+
+    async def async_step_hub_account(self, user_input: dict[str, Any] | None = None, error: str | None = None,
+                                     ) -> ConfigFlowResult:
+        """Step 1 when other hubs are set up: an account signed in already (no code needed), or another one."""
+        accounts = self._signed_in_accounts()
+        errors: dict[str, str] = {"base": error} if error else {}
+        if user_input is not None:
+            if email := user_input.get(CONF_EMAIL, "").strip():
+                if (result := await self._send_code(email, errors)) is not None:
+                    return result
+            elif (account := user_input.get(CONF_ACCOUNT)) in accounts:
+                if (result := await self._use_account(account, accounts[account])) is not None:
+                    return result
+                # the stored sign-in is no longer valid: the e-mail step for that address
+                self._email = account
+                return await self.async_step_hub(error="account_signed_out")
+            else:
+                errors["base"] = "no_choice"
+        discovered = self._discovered_host is not None and self._hub_id is not None
+        return self.async_show_form(
+            step_id="hub_discovery_account" if discovered else "hub_account",
+            data_schema=vol.Schema({
+                vol.Optional(CONF_ACCOUNT): SelectSelector(SelectSelectorConfig(
+                    options=[SelectOptionDict(value=email, label=email) for email in sorted(accounts)],
+                    mode=SelectSelectorMode.LIST)),
+                vol.Optional(CONF_EMAIL): str,
+            }),
+            errors=errors,
+            description_placeholders={"hub_name": self._hub_name(self._hub_id, self._found[self._hub_id][1]),
+                                      "host": self._discovered_host} if discovered else None,
+        )
+
+    async def async_step_hub_discovery_account(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        return await self.async_step_hub_account(user_input)
+
+    async def _use_account(self, email: str, token: str) -> ConfigFlowResult | None:
+        """Sign in with a stored cloud token: the account's hub keys, then on as after a code. None when the cloud
+        refuses the token (it expired or was revoked)."""
+        auth = self._auth()
+        try:
+            self._hub_keys = await auth.get_hub_keys(token) or {}
+        except CozifyHubAuthError:
+            _LOGGER.debug("The stored sign-in of an account was refused")
+            return None
+        except CozifyHubConnectionError as err:
+            _LOGGER.debug("Reading the hub keys failed: %s", err)
+            return await self.async_step_hub_account(error="cannot_connect")
+        self._email, self._cloud_token = email, token
+        self._hub_keys = {**await auth.get_all_hub_keys(token), **self._hub_keys}
+        if self._hub_keys:
+            return await self._after_sign_in()
+        return await self.async_step_hub_account(error="cloud_incomplete" if not auth.all_keys_answered else "no_hubs")
+
+    async def async_step_hub(self, user_input: dict[str, Any] | None = None, error: str | None = None,
+                             ) -> ConfigFlowResult:
+        """Step 1: the account's e-mail address (after the signed-in accounts, if other hubs are set up)."""
+        errors: dict[str, str] = {"base": error} if error else {}
         reauth = self.source == SOURCE_REAUTH
+        if user_input is None and not reauth and not self._account_asked:
+            self._account_asked = True
+            if self._signed_in_accounts():
+                return await self.async_step_hub_account()
+        if user_input is not None:
+            if (result := await self._send_code(user_input[CONF_EMAIL].strip(), errors)) is not None:
+                return result
+
         default = self._email or (self._get_reauth_entry().data.get(CONF_EMAIL, "") if reauth else "")
         discovered = not reauth and self._discovered_host is not None and self._hub_id is not None
         return self.async_show_form(

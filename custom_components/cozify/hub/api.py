@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+from datetime import UTC, datetime
 import ipaddress
 import json
 import logging
@@ -33,11 +34,12 @@ LOCAL_INFO_TIMEOUT = aiohttp.ClientTimeout(total=5)
 LOCAL_REQUEST_TIMEOUT_S = 15
 RELAY_TIMEOUT_S = 30
 # Looking for hubs at the cloud's LAN candidates. Behind a shared public address the cloud lists every hub that
-# ever reported from there (hundreds of stale rows in an office), so the candidates are asked a few at a time, each
-# briefly (a hub on the LAN answers in milliseconds), and the whole search ends at a deadline.
-SEARCH_CONCURRENCY = 32
+# ever reported from there, oldest first (an office: about 250 rows, the live hubs nearly all at the end). The
+# candidates are asked newest first and all at once up to SEARCH_CONCURRENCY, each briefly (a hub on the LAN answers
+# in milliseconds), and the whole search ends at a deadline.
+SEARCH_CONCURRENCY = 256
 SEARCH_PROBE_TIMEOUT = aiohttp.ClientTimeout(total=2)
-SEARCH_DEADLINE_S = 12
+SEARCH_DEADLINE_S = 5
 
 
 def _version_parts(version: str | None) -> tuple[int, ...] | None:
@@ -78,6 +80,18 @@ def hub_key_claims(hub_key: str) -> dict[str, Any]:
     except (IndexError, ValueError, TypeError):
         return {}
     return claims if isinstance(claims, dict) else {}
+
+
+def token_expiry(token: str | None) -> datetime | None:
+    """When a cloud token or a hub key (a JWT) expires: its ``exp`` claim (seconds), read without verifying the
+    signature. None when it has none."""
+    exp = hub_key_claims(token or "").get("exp")
+    if isinstance(exp, (int, float)) and not isinstance(exp, bool):
+        try:
+            return datetime.fromtimestamp(exp, UTC)
+        except (OverflowError, OSError, ValueError):
+            return None
+    return None
 
 
 def _ipv4(value: Any) -> str | None:
@@ -195,31 +209,39 @@ class CozifyHubApi:
         if not self._cloud_pinned:
             self._cloud_base_url = cloud_urls(hub_version, self._api_environment)[0]
 
-    async def _on_any_cloud(self, call: Callable[[], Awaitable[Any]]) -> Any:
+    def set_tokens(self, cloud_token: str | None, hub_token: str | None) -> None:
+        """Use a renewed cloud token and hub key from now on (connection.py renews them before they expire)."""
+        if cloud_token:
+            self._cloud_token = cloud_token
+        if hub_token:
+            self._hub_token = hub_token
+
+    async def _on_any_cloud(self, call: Callable[[str | None], Awaitable[Any]]) -> Any:
         """Through the relay: when this cloud answers that the hub is not connected to it, try the other cloud
-        addresses once, and keep the one that answers (a hub moves to the newer cloud with its firmware)."""
+        addresses once, and keep the one that answers (a hub moves to the newer cloud with its firmware).
+
+        Each request keeps the clouds it tried to itself and only a cloud that answered is published, so a poll and
+        an action running at the same time never take each other's half-done attempt for their own.
+        """
         if self._connection_mode == CONNECTION_MODE_LOCAL:
-            return await call()
+            return await call(None)
+        first = self._cloud_base_url
         try:
-            return await call()
-        except CozifyHubNotConnected as first:
-            current = self._cloud_base_url
+            return await call(first)
+        except CozifyHubNotConnected as not_connected:
             for base in cloud_urls(self.hub_version, self._api_environment):
-                if base == current:
+                if base == first:
                     continue
-                self._cloud_base_url = base
                 try:
-                    result = await call()
+                    result = await call(base)
                 except CozifyHubNotConnected:
                     continue
-                except BaseException:
-                    self._cloud_base_url = current
-                    raise
-                _LOGGER.info("Cozify HUB answers through %s now", base)
+                if self._cloud_base_url != base:
+                    _LOGGER.info("Cozify HUB answers through %s now", base)
+                    self._cloud_base_url = base
                 self._cloud_pinned = True
                 return result
-            self._cloud_base_url = current
-            raise first
+            raise not_connected
 
     @property
     def _headers(self) -> dict[str, str]:
@@ -231,21 +253,21 @@ class CozifyHubApi:
             headers["X-Hub-Key"] = self._hub_token
         return headers
 
-    def _build_url(self, endpoint: str) -> str:
+    def _build_url(self, endpoint: str, cloud: str | None) -> str:
         if self._connection_mode == CONNECTION_MODE_LOCAL:
             return f"http://{self._hub_host}:{COZIFY_LOCAL_API_PORT}/cc/{self._api_version}/{endpoint}"
-        return f"{self._cloud_base_url}/hub/remote/cc/{self._api_version}/{endpoint}"
+        return f"{cloud or self._cloud_base_url}/hub/remote/cc/{self._api_version}/{endpoint}"
 
     async def get_hub_info(self) -> dict[str, Any]:
         """The hub's own description (id, name, version): local ``/hub`` needs no key, the relay needs both."""
         return await self._on_any_cloud(self._get_hub_info_once)
 
-    async def _get_hub_info_once(self) -> dict[str, Any]:
+    async def _get_hub_info_once(self, cloud: str | None) -> dict[str, Any]:
         if self._connection_mode == CONNECTION_MODE_LOCAL:
             url = f"http://{self._hub_host}:{COZIFY_LOCAL_API_PORT}/hub"
             kwargs: dict = {}
         else:
-            url = f"{self._cloud_base_url}/hub/remote/hub"
+            url = f"{cloud or self._cloud_base_url}/hub/remote/hub"
             kwargs = {"headers": self._headers, "ssl": True}
         try:
             async with asyncio.timeout(self._timeout_s):
@@ -272,21 +294,21 @@ class CozifyHubApi:
 
     async def _request(self, method: str, endpoint: str, data: Any = None) -> Any:
         # a command the relay could not deliver ("not connected") was not carried out, so another cloud may take it
-        return await self._on_any_cloud(lambda: self._request_versioned(method, endpoint, data))
+        return await self._on_any_cloud(lambda cloud: self._request_versioned(method, endpoint, data, cloud))
 
-    async def _request_versioned(self, method: str, endpoint: str, data: Any = None) -> Any:
+    async def _request_versioned(self, method: str, endpoint: str, data: Any, cloud: str | None) -> Any:
         try:
-            return await self._request_once(method, endpoint, data)
+            return await self._request_once(method, endpoint, data, cloud)
         except _ApiVersionGone:
             # The hub was updated and no longer serves this prefix: read its version and try once more.
             await self.refresh_version()
             try:
-                return await self._request_once(method, endpoint, data)
+                return await self._request_once(method, endpoint, data, cloud)
             except _ApiVersionGone as err:
                 raise CozifyHubConnectionError(f"The hub does not serve API {self._api_version} (410)") from err
 
-    async def _request_once(self, method: str, endpoint: str, data: Any = None) -> Any:
-        url = self._build_url(endpoint)
+    async def _request_once(self, method: str, endpoint: str, data: Any, cloud: str | None) -> Any:
+        url = self._build_url(endpoint, cloud)
         # Local mode uses HTTP — no SSL needed. Cloud uses HTTPS with SSL.
         kwargs: dict = {"headers": self._headers, "json": data}
         if self._connection_mode != CONNECTION_MODE_LOCAL:
@@ -471,6 +493,12 @@ class CozifyHubAuth:
         )
         return token.strip().strip('"')
 
+    async def refresh_session(self, cloud_token: str) -> str:
+        """A new cloud token for a valid one (``GET /user/refreshsession``; the classic cloud and One alike)."""
+        token = await self._call("GET", "/user/refreshsession", headers={"Authorization": cloud_token},
+                                 accept=lambda a: isinstance(a, str) and a.strip().strip('"').count(".") == 2)
+        return token.strip().strip('"')
+
     async def get_hub_keys(self, cloud_token: str) -> dict[str, str]:
         """The account's hubs: hub id → hub key."""
         answer = await self._call("GET", "/user/hubkeys", headers={"Authorization": cloud_token}, as_json=True,
@@ -523,17 +551,27 @@ class CozifyHubAuth:
             found.extend(a for a in addresses if a not in found)
         return found
 
+    # where the last search that hit its deadline stopped, per set of hubs looked for: the next one starts there
+    _search_resume: dict[frozenset[str], int] = {}
+
     async def find_hubs(self, cloud_token: str, wanted: Collection[str] | None = None,
                         ) -> dict[str, tuple[str, dict[str, Any]]]:
         """The hubs answering at the cloud's candidate LAN addresses: hub id → (address, its local /hub answer).
 
-        Candidates are asked who they are SEARCH_CONCURRENCY at a time, each for at most SEARCH_PROBE_TIMEOUT, and
-        the search ends after SEARCH_DEADLINE_S. With ``wanted`` it ends as soon as every wanted hub has answered.
-        For a hub that answers at several addresses, the one the cloud listed first is kept.
+        The candidates are asked who they are newest first (the end of the cloud's list), up to SEARCH_CONCURRENCY at
+        a time, each for at most SEARCH_PROBE_TIMEOUT, and the search ends after SEARCH_DEADLINE_S. With ``wanted``
+        it ends as soon as every wanted hub has answered. A search that hits the deadline leaves the candidates it did
+        not start for the next search of the same hubs to start with. For a hub that answers at several addresses,
+        the newest is kept.
         """
         addresses = await self.get_lan_addresses(cloud_token)
         wanted = set(wanted or ())
+        key = frozenset(wanted)
+        order = addresses[::-1]
+        resume = CozifyHubAuth._search_resume.pop(key, 0) % len(order) if order else 0
+        order = order[resume:] + order[:resume]
         answers: dict[str, dict[str, Any]] = {}
+        started: set[str] = set()
         all_found = asyncio.Event()
         gate = asyncio.Semaphore(SEARCH_CONCURRENCY)
 
@@ -541,6 +579,7 @@ class CozifyHubAuth:
             async with gate:
                 if all_found.is_set():
                     return
+                started.add(address)
                 info = await self.get_hub_info_local(address, timeout=SEARCH_PROBE_TIMEOUT)
             answers[address] = info
             if hub_id := info.get("hubId"):
@@ -551,10 +590,10 @@ class CozifyHubAuth:
             if wanted and wanted <= {i.get("hubId") for i in answers.values()}:
                 all_found.set()
 
-        if addresses:
+        if order:
             loop = asyncio.get_running_loop()
             deadline = loop.time() + SEARCH_DEADLINE_S
-            probes = [asyncio.create_task(probe(address)) for address in addresses]
+            probes = [asyncio.create_task(probe(address)) for address in order]
             stop = asyncio.create_task(all_found.wait())
             pending: set[asyncio.Task] = set(probes)
             try:
@@ -567,11 +606,14 @@ class CozifyHubAuth:
                 for task in rest:
                     task.cancel()
                 await asyncio.gather(*rest, return_exceptions=True)
-            _LOGGER.debug("Asked %d of %d candidate(s)%s", len(answers), len(addresses),
-                          "" if len(answers) == len(addresses) else
-                          (": the hub looked for answered" if all_found.is_set() else ": deadline reached"))
+            deadline_hit = not all_found.is_set() and len(answers) < len(order)
+            if deadline_hit and len(started) < len(order):
+                CozifyHubAuth._search_resume[key] = (resume + len(started)) % len(order)
+            _LOGGER.debug("Asked %d of %d candidate(s)%s", len(answers), len(order),
+                          ": deadline reached" if deadline_hit else
+                          ": the hub looked for answered" if len(answers) < len(order) else "")
         found: dict[str, tuple[str, dict[str, Any]]] = {}
-        for address in addresses:
+        for address in addresses[::-1]:
             info = answers.get(address)
             if info and (hub_id := info.get("hubId")):
                 found.setdefault(hub_id, (address, info))
