@@ -1,10 +1,12 @@
 # AGENTS.md
 
-How to work on this repository: the Cozify Energy integration for Home Assistant (domain
-`cozify_energy`), published through the Home Assistant Marketplace. It recognises appliances from the
-readings of the house meter: a Cozify HAN, a meter behind a Cozify HUB, or any meter whose power
-sensors are in Home Assistant. Read this before changing code or making a release. Contributors'
-guidelines are in `.github/CONTRIBUTING.md`.
+How to work on this repository: the Cozify integration for Home Assistant (domain `cozify`), published
+through the Home Assistant Marketplace. One integration with three kinds of entry: a **Cozify HAN** (the
+meter reader, read over the local network), a **Cozify HUB** (a hub and the devices behind it) and
+**appliance learning** (appliances recognised from the readings of a house meter: a Cozify HAN, a meter
+behind a Cozify HUB, or any meter whose power sensors are in Home Assistant). It replaces the separate
+Cozify HAN (`cozify_han`) and Cozify HUB (`cozify_hub`) integrations. Read this before changing code or
+making a release. Contributors' guidelines are in `.github/CONTRIBUTING.md`.
 
 ## Rules
 
@@ -22,11 +24,40 @@ guidelines are in `.github/CONTRIBUTING.md`.
 
 ## How it is built
 
-- **The meter is other integrations' entities** (`source.py`). `resolve()` turns an entry's data into
-  a `Meter`: L1-L3 power (or one total), export, reactive, total, energy counter and price.
-  - *Cozify HAN*: found by the HAN's unique ids, `{han entry id}_pi_1..3`, `pe_1..3`, `r_1..3`, `pi_0`,
-    `ic`, `price_total_main`.
-  - *Cozify HUB*: the device's sensors `{device id}_phase_power_1..3` when present, else
+- **One integration, three kinds** (`entry.data["kind"]`: `han`, `hub`, `energy`; `const.py`). Each kind
+  is a subpackage (`han/`, `hub/`, `energy/`) with its own setup, platforms, config-flow steps and
+  options. The top-level modules only dispatch: `__init__.py` sets up an entry by its kind, every
+  platform module (`sensor.py`, `light.py`, …) hands the entry to its kind's module (`kinds.platform`),
+  and `config_flow.py` is one flow made of the kinds' mixins. The user step is a menu: *Cozify HAN*,
+  *Cozify HUB*, *Appliance learning*, and *Move from …* when there is something to move.
+- **Unique ids never meet across the kinds**: the scheme is in the docstring of `const.py`. A HAN's
+  entities are `{entry id}_{key}`, a hub's `hub_{device id}[_{key}]` and `hub_scene_{id}`, appliance
+  learning's `{entry id}_{key}`; device identifiers are the HAN's uuid, `hub_{id}` and
+  `energy_{entry id}`.
+- **A HAN behind a hub is one device** (`hub/han_link.py`). The hub lists a Cozify HAN it reads
+  (`HAN_READER`); when the same HAN is a Cozify HAN entry (matched by the uuid the hub reports, else by
+  the serial number in the hub's model, `HAN SN-…`), the hub makes no device for it: its status
+  entities join the HAN's device, hidden by the integration, and the measurements are left to the HAN
+  entry. Visibility is changed only when the link changes, never over the user's own choice.
+- **Moving from `cozify_han` and `cozify_hub`** (`takeover.py`). The flow step `move` imports an old
+  entry: data and options copied (`import_entry`: the hub's version 1 data normalised, the learning
+  options of a Cozify HAN 1.1 left out), `moved_from` and `takeover_from` set. The new entry's setup
+  then moves every registry entity with `async_update_entity_platform`, keeping its entity id (and so
+  its history) and mapping the unique id (`han_unique_id`, `hub_unique_id`); devices are made again with
+  the user's names, areas and labels, and the old device lets go of its MAC address. While the old
+  entry is loaded (or one of its entities is), setup raises `ConfigEntryNotReady` instead of making a
+  second entity. Every step can run again. A hub's status entities on an old HAN device follow that
+  device whichever entry moves first.
+- **Appliance learning of a Cozify HAN 1.1** (`energy/takeover.py`): its entities, options and database
+  stay behind when the HAN entry moves. A discovery flow then offers an appliance learning entry that
+  takes them over (or the user picks *Take over the appliance learning of a Cozify HAN entry*); the
+  learning entities move with their entity ids, the unique ids become `{energy entry id}_<same suffix>`.
+- **The meter of appliance learning is other entities** (`energy/source.py`). `resolve()` turns an
+  entry's data into a `Meter`: L1-L3 power (or one total), export, reactive, total, energy counter and
+  price.
+  - *Cozify HAN*: found by the HAN entry's unique ids, `{han entry id}_pi_1..3`, `pe_1..3`, `r_1..3`,
+    `pi_0`, `ic`, `price_total_main`; samples come straight from the HAN's coordinator.
+  - *Cozify HUB*: the device's sensors `hub_{device id}_phase_power_1..3` when present, else
     `active_power` or `power`; `total_power` is its energy counter. The hub shows no export or
     reactive power.
   - *Any meter*: the entities the user picked; units are converted (W, kW; var, kvar; Wh, kWh, MWh).
@@ -37,15 +68,17 @@ guidelines are in `.github/CONTRIBUTING.md`.
   look like every appliance switching off.
 - **One total power** works too: the library then matches without the phase split (`Library.blind`),
   and recognition is weaker. Say so in the UI, never hide it.
-- **One entry learns at a time** (`learning_owner`: the oldest enabled entry). Each entry has its own
-  database, `.storage/cozify_energy_appliances_<entry id>.db`.
-- **Taking over from Cozify HAN** (`takeover.py`): Cozify HAN 1.1 ran the learning itself. The flow
-  step `takeover` copies the learning options; the first setup moves the database and moves every
-  learning entity with `async_update_entity_platform`, keeping its entity id (and so its history).
-  The unique ids become `{energy entry id}_<same suffix>`. While Cozify HAN still has one of them
-  loaded, setup raises `ConfigEntryNotReady` rather than create a second entity. Every step can run
-  again. This is a contract with the HAN side: change it only together with `cozify/han-home-assistant`.
-- Entity ids come from the English names in every language (`entity.py`).
+- **One appliance learning entry learns at a time** (`learning_owner`: the oldest enabled entry). Each
+  has its own database, `.storage/cozify_appliances_<entry id>.db`.
+- **A Cozify HAN** is recognised by the uuid it reports at `/han` on every path (zeroconf, DHCP, a
+  manual address; `han/identity.py`), read over server-sent events with polling as the fallback
+  (`han/stream.py`, `han/coordinator.py`).
+- **A Cozify HUB** signs in through the Cozify cloud (e-mail and one-time code), finds the hub on the
+  local network and then polls its local API (`hub/api.py`, `hub/coordinator.py`).
+- **Two dashboards**, both served by the integration (`web.py`): `custom:cozify-han` (the meter,
+  `frontend/cozify-han-strategy.js`, websocket `cozify/han_dashboard`) and `custom:cozify-energy`
+  (appliance learning, `frontend/cozify-energy-strategy.js`, websocket `cozify/energy_dashboard`).
+- Entity ids come from the English names in every language.
 
 ## Development flow
 
@@ -62,38 +95,40 @@ guidelines are in `.github/CONTRIBUTING.md`.
 - **Contributors do not change the version** in `manifest.json`; the release sets it. A development
   copy must never carry a version above the next release.
 - **Versions:** semantic versioning, `X.Y.Z` (Z fixes, Y features, X needs action from users),
-  release candidates `X.Y.Z-rcN`, tags without `v`. The first version is 1.2.0, the version of
-  Cozify HAN in which the learning moved here.
+  release candidates `X.Y.Z-rcN`, tags without `v`. The first version is 1.0.0.
 
 ## Quality scale
 
 The target is the [Home Assistant integration quality scale](https://contributors.home-assistant.io/core/quality-scale/),
 one tier at a time: **Bronze and Silver reached, Gold next**. Custom integrations get no tier and the
 Marketplace shows none; the scale is our own bar. Every rule and its state is in
-`custom_components/cozify_energy/quality_scale.yaml` (`done`, `todo`, or `exempt` with a reason).
+`custom_components/cozify/quality_scale.yaml` (`done`, `todo`, or `exempt` with a reason).
 hassfest does not read the file for custom integrations, so `tests/test_quality_scale.py` checks that
 every rule is listed and that Bronze and Silver have no `todo`. A change that breaks a `done` rule is a
 bug; a change that completes a rule updates the file in the same pull request.
 
 What keeps Silver:
 
-- `parallel-updates`: every platform module sets `PARALLEL_UPDATES` (`0` for sensor and binary_sensor,
-  which only show what the learning found; `1` for select, button and text, which change the shared
-  learning state). A new platform sets it too; the quality-scale test checks the list.
-- `log-when-unavailable`: `LiveSource` logs once when the meter's power goes missing and once when it
-  is back. Never log a skipped sample above debug.
+- A rule is `done` only when every kind meets it; the comment says how each does.
+- `parallel-updates`: every top-level platform module sets `PARALLEL_UPDATES` (`0` for sensor and
+  binary_sensor, which only read; `1` for the platforms that act). A new platform sets it too; the
+  quality-scale test checks the list against the kinds' `PLATFORMS`.
+- `log-when-unavailable`: the HAN's and the hub's coordinators log the outage and the recovery once
+  each; `LiveSource` logs once when the meter's power goes missing and once when it is back. Never log a
+  failed poll or a skipped sample above debug, and never log before raising.
 - `action-exceptions`: actions raise `ServiceValidationError` for wrong input and `HomeAssistantError`
   when they cannot run, with translation keys.
 - `config-entry-unloading`: the platforms unload first; the live readings and the learning stop after.
 - `docs-installation-parameters` and `docs-configuration-parameters`: README lists every setup field and
   every option under the labels of `translations/en.json`; a test fails when a label is missing.
 - `test-coverage`: above 95 % in every module, not only in total (`pytest
-  --cov=custom_components.cozify_energy --cov-report=term-missing`, on both test packages). A change
+  --cov=custom_components.cozify --cov-report=term-missing`, on both test packages). A change
   brings its tests.
 
-**Then Gold**: `diagnostics` (redacted), `icon-translations`, `entity-category`,
-`entity-device-class`, `entity-disabled-by-default`, and README `docs-known-limitations`. Platinum adds
-`strict-typing`.
+**Then Gold**: `discovery-update-info` and `reconfiguration-flow` for a Cozify HUB, `dynamic-devices` and
+`stale-devices` for a hub's devices, `entity-translations` for the HAN and hub entities,
+`exception-translations`, `icon-translations`, `entity-disabled-by-default`, and README
+`docs-known-limitations`. Platinum adds `strict-typing`.
 
 ## Supported Home Assistant versions
 
@@ -113,25 +148,26 @@ the required checks on `main` (below), and a release.
 
 - `validate.yml`: `hacs/action` and `hassfest`.
 - `tests.yml`: pytest per Home Assistant release and **Dashboard templates**
-  (`node tests/js/run-templates.mjs`): it generates the dashboard in every language and runs every
-  button-card `[[[ … ]]]` template. A template that throws renders nothing, and no Python test sees it.
+  (`node tests/js/run-han-templates.mjs` and `node tests/js/run-energy-templates.mjs`): they generate
+  both dashboards in every language and run every button-card `[[[ … ]]]` template. A template that throws renders nothing, and no Python test sees it.
 
 **Required on `main`** (ruleset "Protect default branch"): `Hassfest`, `HACS`, `Dashboard templates`,
-`Sanity` and the checks of the two supported Home Assistant releases. When the window moves, change
+`Sanity` and the checks of the two supported Home Assistant releases (now `pytest (HA 2026.11)` and
+`pytest (HA 2026.12)`). When the window moves, change
 these names in the ruleset once the new checks have passed on that pull request and before merging it.
 
 ## Marketplace requirements
 
 - `hacs.json` in the root, `name` and `homeassistant` (the minimum version) set.
 - **The Marketplace installs a ZIP attached to the release** (`hacs.json`: `zip_release`, `filename`
-  `cozify_energy.zip`), not the repository's files, so a release without the ZIP cannot be installed.
+  `cozify.zip`), not the repository's files, so a release without the ZIP cannot be installed.
   Releases are published by the workflow "Release" when their tag is pushed: it builds the ZIP from
-  `custom_components/cozify_energy/`, checks that the manifest version is the tag, attaches it to the
+  `custom_components/cozify/`, checks that the manifest version is the tag, attaches it to the
   draft and publishes it.
 - `manifest.json`: `domain`, `documentation`, `issue_tracker`, `codeowners`, `name`, `version`.
   `version` must equal the release tag. Versions sort in AwesomeVersion order:
-  `1.2.0-rc1 < 1.2.0`.
-- Brand images in `custom_components/cozify_energy/brand/`.
+  `1.0.0-rc1 < 1.0.0`.
+- Brand images in `custom_components/cozify/brand/`.
 - **Users get the latest published GitHub release.** A tag alone is not shown. The release body is
   what Home Assistant shows as the update notes.
 
@@ -142,8 +178,9 @@ these names in the ruleset once the new checks have passed on that pull request 
 2. **Release candidate:** version `X.Y.Z-rcN`. Create a GitHub **pre-release** as a **draft** with the
    release notes as its body, then push the tag `X.Y.Z-rcN` to that `main` commit. The "Release"
    workflow attaches the ZIP and publishes the draft. Never publish a release by hand. Test on a real
-   installation: each kind of meter, and a take-over from Cozify HAN 1.1 (entity ids and history kept,
-   learned appliances still there).
+   installation: a Cozify HAN (entities, history, the Energy dashboard, the live stream), a Cozify HUB
+   (devices, a HAN behind it shown once), appliance learning on each kind of meter, and moving from
+   `cozify_han` and `cozify_hub` (entity ids and history kept), Cozify HAN 1.1 learning included.
 3. **Final, only after the release candidate has been tested and a maintainer has said to release:**
    version `X.Y.Z` merged to `main`, then a regular release drafted with its notes and the tag pushed.
 4. Version tags cannot be changed or deleted except by organisation admins. Do not reuse a version.

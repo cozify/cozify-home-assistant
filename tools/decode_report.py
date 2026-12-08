@@ -6,7 +6,7 @@
     python tools/decode_report.py mail.txt --fixture tests/fixtures/report_dishwasher.json
 
 Works on the mail as text (also quoted with ">" or with CRLF line ends) and on the downloaded
-report file. The same block is used by the Cozify HAN, Cozify HUB and Cozify Energy integrations; the field
+report file. The same block is used by every kind of Cozify entry (Cozify HAN, Cozify HUB, appliance learning); the field
 "product" says which one it is. Needs only Python, nothing from Home Assistant.
 """
 from __future__ import annotations

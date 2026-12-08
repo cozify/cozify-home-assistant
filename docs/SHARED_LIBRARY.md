@@ -30,7 +30,7 @@ other appliances, prices, the location or country, and anything about when the h
 
 ## Export
 
-A button on the dashboard's *Learning* view and an action `cozify_energy.export_signatures` build the
+A button on the dashboard's *Learning* view and an action `cozify.export_signatures` build the
 file from the local database. Nothing is sent: the result is a JSON file to download (the same signed,
 30-minute link as the problem report), shown first as a preview with one tick box per appliance.
 

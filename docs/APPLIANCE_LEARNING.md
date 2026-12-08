@@ -19,7 +19,7 @@ ignored), and more events are asked about.
 
 ## Settings
 
-Settings -> Devices & services -> Cozify Energy -> Configure -> Devices that help:
+Settings -> Devices & services -> Cozify -> the appliance learning entry -> Configure -> Devices that help:
 
 - **Known loads to mask** (optional): entities that are "on"/"charging" while a known big load runs, for example the EV charger status. Events during that time are ignored so they do not pollute the learning.
 - **Devices that give hints** (optional): switches, plugs, lights or sensors. If one changes state when an event starts, the event gets that device as a suggestion. Power sensors count as on (10 W or more) or off, so their small changes are not hints.
@@ -29,9 +29,9 @@ Settings -> Devices & services -> Cozify Energy -> Configure -> Devices that hel
 - `sensor.cozify_energy_unknown_appliance_events`: number of events nobody has named (attribute `events` lists the latest).
 - `sensor.cozify_energy_last_appliance_event`: the last completed event and how sure the guess is.
 - `sensor.cozify_energy_active_appliances`: what seems to be running right now (guess from the start step only).
-- Bus events `cozify_energy_unknown_appliance` and `cozify_energy_appliance_detected` for automations (for example a phone notification with "what was this?").
-- Actions `cozify_energy.label_cycle` (teach the name) and `cozify_energy.ignore_cycle`.
-- Action `cozify_energy.learn_from_history` (see below).
+- Bus events `cozify_unknown_appliance` and `cozify_appliance_detected` for automations (for example a phone notification with "what was this?").
+- Actions `cozify.label_cycle` (teach the name) and `cozify.ignore_cycle`.
+- Action `cozify.learn_from_history` (see below).
 
 ## Devices around the house
 
@@ -52,10 +52,10 @@ Every appliance you name gets its own entity, `binary_sensor.cozify_energy_<name
 
 ## Learn from history
 
-You do not have to wait for new events. `cozify_energy.learn_from_history` looks through the meter readings Home Assistant has already recorded and finds past appliance events:
+You do not have to wait for new events. `cozify.learn_from_history` looks through the meter readings Home Assistant has already recorded and finds past appliance events:
 
 ```yaml
-action: cozify_energy.learn_from_history
+action: cozify.learn_from_history
 data:
   days: 7
 ```
@@ -83,11 +83,11 @@ The seed library (`nilm/library/seed.json`) is **generic starting points, not me
 
 The rules above work from day one. When enough confirmed examples exist, a small model can be trained on a computer and copied to Home Assistant:
 
-0. Without copying the database: the action `cozify_energy.export_cycles` returns every stored event (with how it got its name), the household answers and the measured devices; `tools/fetch_cycles.py` writes them to a dated CSV over the REST API (`HA_URL` and `HA_TOKEN` from the environment). `tools/export_cycles.py --all <db>` writes the same columns from a copied database.
-1. Copy `.storage/cozify_energy_appliances_<entry id>.db` from Home Assistant (Samba or SSH add-on); each entry has its own file.
+0. Without copying the database: the action `cozify.export_cycles` returns every stored event (with how it got its name), the household answers and the measured devices; `tools/fetch_cycles.py` writes them to a dated CSV over the REST API (`HA_URL` and `HA_TOKEN` from the environment). `tools/export_cycles.py --all <db>` writes the same columns from a copied database.
+1. Copy `.storage/cozify_appliances_<entry id>.db` from Home Assistant (Samba or SSH add-on); each entry has its own file.
 2. `python3 tools/export_cycles.py appliances.db > cycles.csv` (only events **you** named are exported, never the automatic guesses; no entity names).
 3. `pip install scikit-learn numpy`, then `python3 tools/train.py cycles.csv -o appliance_model.json` (prints a cross-validation report).
-4. Copy the file to the Home Assistant config folder as `cozify_energy_appliance_model.json` (a `cozify_han_appliance_model.json` from Cozify HAN is read too) and reload the integration.
+4. Copy the file to the Home Assistant config folder as `cozify_appliance_model.json` (a `cozify_han_appliance_model.json` from the old Cozify HAN integration is read too) and reload the integration.
 
 The model is a small random forest saved as JSON and evaluated in plain Python on the Home Assistant machine, so it needs no extra libraries and no cloud. It only overrides the rules when it is at least 60 % sure and never over a confident personal signature. A bad or missing file is ignored. The model can only name appliances that exist in the library (seed or personal signatures).
 

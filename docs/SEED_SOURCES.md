@@ -1,6 +1,6 @@
 # Where the starter library comes from
 
-The built-in library (`custom_components/cozify_energy/nilm/library/seed.json`) gives a fresh installation a first guess before you have named anything. The values are generic and come from the published sources below. They are not measurements of your home, and your own names always take precedence.
+The built-in library (`custom_components/cozify/energy/nilm/library/seed.json`) gives a fresh installation a first guess before you have named anything. The values are generic and come from the published sources below. They are not measurements of your home, and your own names always take precedence.
 
 Only facts (typical power, number of phases, durations) are taken from these sources. No text, tables or data files are copied.
 

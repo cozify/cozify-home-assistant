@@ -1,6 +1,6 @@
 # Problem reports from the Cozify Home Assistant integrations: the shared standard (version 3)
 
-Cozify HAN, Cozify HUB and Cozify Energy let a user report a problem the same way, so that support finds the reports the same way in Freshdesk and one tool decodes them all. This file is the standard. Cozify Energy follows it (`custom_components/cozify_energy/report.py`, `tools/decode_report.py`).
+Cozify HAN, Cozify HUB and appliance learning (Cozify Energy) let a user report a problem the same way, so that support finds the reports the same way in Freshdesk and one tool decodes them all. This file is the standard. They are kinds of entry of one integration, `cozify`, and each kind that offers a report follows it: a Cozify HAN in `custom_components/cozify/han/report.py`, appliance learning in `custom_components/cozify/energy/report.py`, with the common parts in `custom_components/cozify/problem_report.py` and `tools/decode_report.py`. A Cozify HUB has no options and so no report yet; when it gets one, it uses `product` `hub` and the subject `Cozify HUB`.
 
 Changes in version 3 (2026-12-07): the mail and the file are plain text from top to bottom. The packed block of versions 1 and 2 is gone; the JSON is only in the file, readable. Changes in version 2: a summary in the mail, the function is on in every build, rooms and other devices are never named, and address keys are matched whatever their case.
 
@@ -14,7 +14,7 @@ Home Assistant cannot send mail. The integration prepares a finished mail that t
 
 Two pages:
 
-1. **What is wrong**: what it is about (a list), when it happened (a list), what happened (free text), and a switch for sending the user's own names.
+1. **What is wrong**: what it is about (a list), when it happened (a list), what happened (free text), and, where the report names things of the user's own (appliance learning), a switch for sending those names.
 2. **Send**: a `mailto:` link with recipient, subject and text filled in, and a link to the report file with all the details (a signed link to an authenticated view, valid 30 minutes). The address and subject are also shown as text. Closing the page changes no options and reloads nothing.
 
 ## The mail
@@ -24,7 +24,7 @@ Two pages:
 | To | `support@cozify.fi` |
 | Subject | `<Product> HomeAssistant: <area in English> (<version>)` |
 
-- `<Product>` is `Cozify HAN`, `Cozify HUB` or `Cozify Energy`. The subject starts with it.
+- `<Product>` is `Cozify HAN`, `Cozify HUB` or `Cozify Energy` (appliance learning), by the kind of entry the report is made from. The subject starts with it.
 - The word `HomeAssistant` (one word, this spelling) is in every subject. Support searches for it.
 - Example: `Cozify HAN HomeAssistant: appliance recognition (1.1.0)`.
 
@@ -75,7 +75,7 @@ The labels are in English whatever the user's language, so support reads every r
 ```
 
 - `product`: `han`, `hub` or `energy`. `kind`: `problem` (a beta test report would be `beta`).
-- `report.area`: shared ids `values`, `connection`, `dashboard`, `other`; each product adds its own (`appliances` and `price` for HAN; for example `devices`, `rules`, `scenes` for HUB; `appliances`, `price` and `meter` for Energy, which has no `connection` of its own).
+- `report.area`: shared ids `values`, `connection`, `dashboard`, `other`; each product adds its own (`price` for HAN; for example `devices`, `rules`, `scenes` for HUB; `appliances`, `price` and `meter` for Energy, which has no `connection` of its own).
 - `data` is the product's own. Keep it flat and named by what things are, never by entity id.
 - `data.log`: the integration's own warnings and errors since start (at most 40 lines), and `data.issues`: the kinds of open repair issues. Both products have these.
 
@@ -83,13 +83,13 @@ The labels are in English whatever the user's language, so support reads every r
 
 Serial numbers, MAC and IP addresses (check keys case-insensitively: HAN's own key for its wired address is `conf_ethIp`), Wi-Fi names, host names, tokens and keys, mail addresses, entity ids, config entry ids, and the names of rooms and of devices that are not the subject of the report (a device that only changed at the same time as the consumption is written `device 1`, `device 2`). Options that hold such things are reported as "set" or as a count.
 
-The user's own names for the things the report is about (appliances for HAN and Energy) are included by default, because a fault such as "the dishwasher is called a washing machine" cannot be found without them. The switch on the first page replaces them with `appliance 1`, `appliance 2` (use a fitting word per product).
+The user's own names for the things the report is about (appliances, for appliance learning) are included by default, because a fault such as "the dishwasher is called a washing machine" cannot be found without them. The switch on the first page replaces them with `appliance 1`, `appliance 2` (use a fitting word per product).
 
 A test must prove it: build a report from a setup with known private values and search the whole report for each of them.
 
 ## One switch
 
-A constant (`PROBLEM_REPORT` in HAN) turns the whole feature off: the menu item, the dashboard button, the view. It is on in every build, the production one too: the report is a support function, not a test function.
+A constant (`PROBLEM_REPORT` in `problem_report.py`) turns the whole feature off: the menu item, the dashboard button, the view. It is on in every build, the production one too: the report is a support function, not a test function.
 
 ## Texts
 
