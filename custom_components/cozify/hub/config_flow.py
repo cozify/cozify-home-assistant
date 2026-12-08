@@ -4,7 +4,6 @@ The steps are part of the integration's one config flow (../config_flow.py), whi
 """
 from __future__ import annotations
 
-import asyncio
 from collections.abc import Mapping
 from ipaddress import IPv4Address
 import logging
@@ -16,11 +15,22 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.selector import SelectOptionDict, SelectSelector, SelectSelectorConfig, SelectSelectorMode
 from homeassistant.helpers.service_info.zeroconf import ZeroconfServiceInfo
 
-from .api import CozifyHubAuth, CozifyHubAuthError, CozifyHubConnectionError, hub_key_claims
+from .api import (
+    CozifyHubApiError,
+    token_expiry,
+    CozifyHubAuth,
+    CozifyHubAuthError,
+    CozifyHubConnectionError,
+    CozifyHubOffline,
+    CozifyHubRemoteNotAllowed,
+    CozifyHubRemoteRefused,
+    hub_key_claims,
+)
 from .const import (
     API_ENVIRONMENT_PRODUCTION,
     CONF_API_ENVIRONMENT,
     CONF_CLOUD_TOKEN,
+    CONF_CLOUD_URL,
     CONF_CONNECTION_MODE,
     CONF_EMAIL,
     CONF_HUB_HOST,
@@ -28,6 +38,7 @@ from .const import (
     CONF_HUB_NAME,
     CONF_HUB_TOKEN,
     CONF_HUB_VERSION,
+    CONNECTION_MODE_CLOUD,
     CONNECTION_MODE_LOCAL,
     KIND,
     KIND_HUB,
@@ -37,20 +48,29 @@ _LOGGER = logging.getLogger(__name__)
 
 DEFAULT_NAME = "Cozify HUB"
 CONF_HUB_IP = "hub_ip"
+CONF_ACCOUNT = "account"
 
 
 class HubFlow:
     """The config flow steps of a Cozify HUB (mixed into the integration's config flow).
 
-    1. E-mail of the Cozify account; the cloud mails a one-time code.
+    1. With other hubs set up, the accounts they are signed in with are offered first (by e-mail; the token is never
+       shown): one of them signs in with its stored token, without a code. Another account, or a stored token the
+       cloud refuses, goes on with the e-mail. Otherwise: e-mail of the Cozify account; the cloud mails a one-time
+       code.
     2. The code; the cloud returns the account's hub keys. Both cloud addresses are asked and their lists merged:
        each lists the hubs that talk to it, and the account and the sign-in are the same on both.
     3. The hubs on the account that are not set up yet (by hub id, the entry's unique id) are looked for on the local
        network: the cloud names candidate LAN addresses, and each is identified by the hub's local ``GET /hub``.
        With several hubs the user picks one; with one, it is used.
-    4. A hub with no address found: its local IP address, entered by hand.
+    4. A hub with no address found: the cloud relay is asked for the hub (``GET …/hub/remote/hub``). When it answers
+       with the chosen hub, the user may use the remote connection through the Cozify cloud (a paid feature of the
+       hub; the entry switches to local as soon as the hub is found on the network) or enter its local IP address.
+       When the relay refuses (no remote use, the hub offline) or does not answer, the address is asked for, saying
+       why.
 
-    Before the entry is made, the hub's local ``GET /hub`` must answer with the chosen hub's id.
+    Before a local entry is made, the hub's local ``GET /hub`` must answer with the chosen hub's id; before a remote
+    one, the relay must.
 
     Found over mDNS (``_cozify._tcp``), the hub is identified by its local ``GET /hub`` first, and steps 1–2 follow
     with that hub and address chosen: steps 3–4 are skipped unless the address stops answering as the hub. A hub
@@ -68,6 +88,10 @@ class HubFlow:
         self._hub_id: str | None = None  # the hub chosen
         self._found: dict[str, tuple[str, dict[str, Any]]] = {}  # hub id → (LAN address, its /hub answer)
         self._discovered_host: str | None = None  # the address of a hub found over mDNS
+        self._remote_info: dict[str, Any] | None = None  # the chosen hub's /hub answer through the cloud relay
+        self._remote_cloud: str | None = None  # the cloud whose relay gave it
+        self._hub_ip_error: str | None = None  # why the address is asked for, shown with the empty form
+        self._account_asked = False  # the signed-in accounts were offered (or there were none)
 
     def _auth(self) -> CozifyHubAuth:
         """One client for the whole flow, so every step talks to the cloud address that answered first."""
@@ -117,7 +141,8 @@ class HubFlow:
             return self.async_abort(reason="not_a_hub")
         await self.async_set_unique_id(hub_id)
         # set up already (or ignored): follow a changed address instead of asking again
-        self._abort_if_unique_id_configured(updates={CONF_HUB_HOST: host})
+        # (a remote entry turns local here: see connection.py)
+        self._abort_if_unique_id_configured(updates={CONF_HUB_HOST: host, CONF_CONNECTION_MODE: CONNECTION_MODE_LOCAL})
         self._hub_version = info.get("version") or None  # before the first _auth(): the version picks the cloud
         self._hub_id = hub_id
         self._found[hub_id] = (host, info)
@@ -131,26 +156,101 @@ class HubFlow:
 
     # ── 1–2: signing in ──
 
-    async def async_step_hub(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        """Step 1: the account's e-mail address."""
-        errors: dict[str, str] = {}
-        if user_input is not None:
-            email = user_input[CONF_EMAIL].strip()
-            try:
-                await self._auth().request_otp(email)
-            except CozifyHubAuthError:
-                errors["base"] = "invalid_email"
-            except CozifyHubConnectionError as err:
-                _LOGGER.debug("Requesting the sign-in code failed: %s", err)
-                errors["base"] = "cannot_connect"
-            except Exception:
-                _LOGGER.exception("Unexpected error requesting the sign-in code")
-                errors["base"] = "unknown"
-            else:
-                self._email = email
-                return await self.async_step_otp()
+    def _signed_in_accounts(self) -> dict[str, str]:
+        """The accounts other Cozify HUB entries are signed in with: e-mail → its newest cloud token."""
+        accounts: dict[str, str] = {}
+        for entry in self._async_current_entries(include_ignore=False):
+            email, token = entry.data.get(CONF_EMAIL), entry.data.get(CONF_CLOUD_TOKEN)
+            if entry.data.get(KIND) != KIND_HUB or not isinstance(email, str) or not email or not token:
+                continue
+            known = accounts.get(email)
+            newest = token_expiry(token)
+            if known is None or (newest is not None and newest > (token_expiry(known) or newest)):
+                accounts[email] = token
+        return accounts
 
+    async def _send_code(self, email: str, errors: dict[str, str]) -> ConfigFlowResult | None:
+        """Ask the cloud to mail a sign-in code; the code step, or None with the error set."""
+        try:
+            await self._auth().request_otp(email)
+        except CozifyHubAuthError:
+            errors["base"] = "invalid_email"
+        except CozifyHubConnectionError as err:
+            _LOGGER.debug("Requesting the sign-in code failed: %s", err)
+            errors["base"] = "cannot_connect"
+        except Exception:
+            _LOGGER.exception("Unexpected error requesting the sign-in code")
+            errors["base"] = "unknown"
+        else:
+            self._email = email
+            return await self.async_step_otp()
+        return None
+
+    async def async_step_hub_account(self, user_input: dict[str, Any] | None = None, error: str | None = None,
+                                     ) -> ConfigFlowResult:
+        """Step 1 when other hubs are set up: an account signed in already (no code needed), or another one."""
+        accounts = self._signed_in_accounts()
+        errors: dict[str, str] = {"base": error} if error else {}
+        if user_input is not None:
+            if email := user_input.get(CONF_EMAIL, "").strip():
+                if (result := await self._send_code(email, errors)) is not None:
+                    return result
+            elif (account := user_input.get(CONF_ACCOUNT)) in accounts:
+                if (result := await self._use_account(account, accounts[account])) is not None:
+                    return result
+                # the stored sign-in is no longer valid: the e-mail step for that address
+                self._email = account
+                return await self.async_step_hub(error="account_signed_out")
+            else:
+                errors["base"] = "no_choice"
+        discovered = self._discovered_host is not None and self._hub_id is not None
+        return self.async_show_form(
+            step_id="hub_discovery_account" if discovered else "hub_account",
+            data_schema=vol.Schema({
+                vol.Optional(CONF_ACCOUNT): SelectSelector(SelectSelectorConfig(
+                    options=[SelectOptionDict(value=email, label=email) for email in sorted(accounts)],
+                    mode=SelectSelectorMode.LIST)),
+                vol.Optional(CONF_EMAIL): str,
+            }),
+            errors=errors,
+            description_placeholders={"hub_name": self._hub_name(self._hub_id, self._found[self._hub_id][1]),
+                                      "host": self._discovered_host} if discovered else None,
+        )
+
+    async def async_step_hub_discovery_account(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        return await self.async_step_hub_account(user_input)
+
+    async def _use_account(self, email: str, token: str) -> ConfigFlowResult | None:
+        """Sign in with a stored cloud token: the account's hub keys, then on as after a code. None when the cloud
+        refuses the token (it expired or was revoked)."""
+        auth = self._auth()
+        try:
+            self._hub_keys = await auth.get_hub_keys(token) or {}
+        except CozifyHubAuthError:
+            _LOGGER.debug("The stored sign-in of an account was refused")
+            return None
+        except CozifyHubConnectionError as err:
+            _LOGGER.debug("Reading the hub keys failed: %s", err)
+            return await self.async_step_hub_account(error="cannot_connect")
+        self._email, self._cloud_token = email, token
+        self._hub_keys = {**await auth.get_all_hub_keys(token), **self._hub_keys}
+        if self._hub_keys:
+            return await self._after_sign_in()
+        return await self.async_step_hub_account(error="cloud_incomplete" if not auth.all_keys_answered else "no_hubs")
+
+    async def async_step_hub(self, user_input: dict[str, Any] | None = None, error: str | None = None,
+                             ) -> ConfigFlowResult:
+        """Step 1: the account's e-mail address (after the signed-in accounts, if other hubs are set up)."""
+        errors: dict[str, str] = {"base": error} if error else {}
         reauth = self.source == SOURCE_REAUTH
+        if user_input is None and not reauth and not self._account_asked:
+            self._account_asked = True
+            if self._signed_in_accounts():
+                return await self.async_step_hub_account()
+        if user_input is not None:
+            if (result := await self._send_code(user_input[CONF_EMAIL].strip(), errors)) is not None:
+                return result
+
         default = self._email or (self._get_reauth_entry().data.get(CONF_EMAIL, "") if reauth else "")
         discovered = not reauth and self._discovered_host is not None and self._hub_id is not None
         return self.async_show_form(
@@ -226,15 +326,9 @@ class HubFlow:
 
     async def _discover(self, hub_ids: set[str]) -> None:
         """Find the LAN addresses of the given hubs: the cloud's candidates, each identified by its local /hub."""
-        auth = self._auth()
-        addresses = await auth.get_lan_addresses(self._cloud_token or "")
-        if not addresses:
-            return
-        answers = await asyncio.gather(*(auth.get_hub_info_local(address) for address in addresses))
-        for address, info in zip(addresses, answers):
-            hub_id = info.get("hubId")
+        for hub_id, found in (await self._auth().find_hubs(self._cloud_token or "", wanted=hub_ids)).items():
             if hub_id in hub_ids and hub_id not in self._found:
-                self._found[hub_id] = (address, info)
+                self._found[hub_id] = found
 
     async def _use_chosen(self) -> ConfigFlowResult:
         """The chosen hub: made into an entry at the address found, or its address asked for."""
@@ -243,7 +337,44 @@ class HubFlow:
             result = await self._create_verified(self._hub_id, self._found[self._hub_id][0])
             if result is not None:
                 return result
+        if self._discovered_host is None:
+            return await self._offer_remote()
+        return await self.async_step_hub_ip()  # found over mDNS: the hub is on this network, so stay local
+
+    async def _offer_remote(self) -> ConfigFlowResult:
+        """The chosen hub was not found on this network: offer the cloud relay if it reaches the hub, else ask for
+        the address, saying why the relay cannot be used."""
+        assert self._hub_id is not None
+        try:
+            cloud, info = await self._auth().get_hub_info_remote(self._cloud_token or "", self._hub_keys[self._hub_id])
+        except CozifyHubRemoteNotAllowed:
+            self._hub_ip_error = "remote_not_allowed"
+        except CozifyHubRemoteRefused:
+            self._hub_ip_error = "remote_refused"
+        except CozifyHubOffline:
+            self._hub_ip_error = "hub_offline"
+        except CozifyHubApiError as err:
+            _LOGGER.debug("The cloud relay did not reach the hub: %s", err)
+        else:
+            if info.get("hubId") == self._hub_id:
+                self._remote_info, self._remote_cloud = info, cloud
+                return await self.async_step_hub_remote()
+            _LOGGER.debug("The cloud relay answered for another hub")
         return await self.async_step_hub_ip()
+
+    async def async_step_hub_remote(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """Not found on this network, reachable through the cloud: remote connection, or the local address."""
+        assert self._hub_id is not None
+        return self.async_show_menu(
+            step_id="hub_remote",
+            menu_options=["hub_remote_use", "hub_ip"],
+            description_placeholders={"hub_name": self._hub_name(self._hub_id, self._remote_info)},
+        )
+
+    async def async_step_hub_remote_use(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """The remote connection chosen: the entry reads the hub through the cloud relay."""
+        assert self._hub_id is not None and self._remote_info is not None
+        return await self._create_entry(self._hub_id, None, self._remote_info)
 
     async def async_step_pick_hub(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Step 3: the account's hubs that are not set up yet; the user picks one."""
@@ -285,6 +416,8 @@ class HubFlow:
         """Step 4: the hub's local IP address, entered by hand."""
         errors: dict[str, str] = {}
         hub_ip = ""
+        if user_input is None and self._hub_ip_error:
+            errors["base"], self._hub_ip_error = self._hub_ip_error, None
         if user_input is not None:
             hub_ip = user_input[CONF_HUB_IP].strip()
             info = await self._auth().get_hub_info_local(hub_ip)
@@ -321,18 +454,22 @@ class HubFlow:
             return None
         return await self._create_entry(hub_id, host, info)
 
-    async def _create_entry(self, hub_id: str, host: str, info: Mapping[str, Any]) -> ConfigFlowResult:
+    async def _create_entry(self, hub_id: str, host: str | None, info: Mapping[str, Any]) -> ConfigFlowResult:
+        """The entry: local at the address, or remote through the cloud relay when there is no address."""
         version = info.get("version")
+        mode = CONNECTION_MODE_LOCAL if host else CONNECTION_MODE_CLOUD
         await self.async_set_unique_id(hub_id, raise_on_progress=False)
+        # an address entered for a hub set up already becomes its address, and a remote entry turns local with it
         self._abort_if_unique_id_configured(
-            updates={CONF_HUB_HOST: host, **({CONF_HUB_VERSION: version} if version else {})}
+            updates={CONF_HUB_HOST: host, CONF_CONNECTION_MODE: CONNECTION_MODE_LOCAL,
+                     **({CONF_HUB_VERSION: version} if version else {})} if host else None
         )
         name = self._hub_name(hub_id, info)
         return self.async_create_entry(
             title=name,
             data={
                 KIND: KIND_HUB,
-                CONF_CONNECTION_MODE: CONNECTION_MODE_LOCAL,
+                CONF_CONNECTION_MODE: mode,
                 CONF_API_ENVIRONMENT: API_ENVIRONMENT_PRODUCTION,
                 CONF_EMAIL: self._email,
                 CONF_CLOUD_TOKEN: self._cloud_token,
@@ -341,6 +478,7 @@ class HubFlow:
                 CONF_HUB_NAME: name,
                 CONF_HUB_HOST: host,
                 CONF_HUB_VERSION: version,
+                **({CONF_CLOUD_URL: self._remote_cloud} if mode == CONNECTION_MODE_CLOUD else {}),
             },
         )
 
