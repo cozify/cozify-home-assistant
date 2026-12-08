@@ -1,8 +1,133 @@
 # Appliance learning
 
-Learns which appliances run in the home from the house meter's readings alone
-(non-intrusive load monitoring). **Local only.** The meter is a Cozify HAN, a meter behind a Cozify HUB,
-or any meter whose power sensors are in Home Assistant.
+Learns which appliances run in the home from the house meter's readings alone (non-intrusive load monitoring).
+**Local only.** The meter is a Cozify HAN, a meter behind a Cozify HUB, or any meter whose power sensors are in
+Home Assistant. This page is the appliance learning part of the [Cozify integration](../README.md).
+
+## What you get
+
+- **Appliance recognition:** Detects power steps per phase, groups them into appliance events and names them from a built-in starter library and from the names you give. Each named appliance gets its own on/off entity.
+- **Any house meter:** A Cozify HAN, a meter behind a Cozify HUB, or the power sensors of any other meter. The best results come from power per phase (L1, L2, L3); one total power works too, with weaker recognition.
+- **Devices around the house help:** Plugs and relays that measure their own power (also those behind a Cozify HUB), switches, heat pumps, chargers and temperatures name the events that happen at the same time.
+- **Learn from history:** Finds past events in the readings Home Assistant has already recorded, so you can name them at once.
+- **Consumption per appliance:** Today's consumption split between measured devices, named appliances and the always-on power, with cost when the meter has a price.
+- **Ready-made dashboard:** Recognised appliances, today's consumption and the events to name, in a few clicks.
+
+The integration reads the house meter whenever its sensors change. The changes of one reading (L1, L2, L3, export and reactive power arrive together) become one sample; a meter that reports only changes is read again every ten seconds. When a value is missing or unavailable, the sample is skipped: a gap is never read as zero power. From the samples it detects power steps per phase, groups them into appliance events and names them from a built-in starter library and from the names you give. Each named appliance gets its own on/off entity. Plugs and chargers that measure their own power, switches, heat pumps and temperatures in Home Assistant are used automatically to name events. *Learn from history* (action `cozify.learn_from_history`) finds events in the readings Home Assistant has already recorded. Everything stays local.
+
+With power per phase an appliance is recognised by its power and by which phases it uses; a three-phase sauna and a one-phase kettle of the same power are told apart. With one total power only the power and the shape over time are left, so more events are asked about.
+
+Learning runs for one meter at a time; with several appliance learning entries, the oldest one learns and the others say so.
+
+| Entity | What it shows |
+|---|---|
+| `sensor.cozify_energy_appliance_learning_status` | The state of the learning, with the meter's state, cycles found, followed devices and the model in its attributes. |
+| `sensor.cozify_energy_unknown_appliance_events` | How many events wait for a name; the list is in the attributes. |
+| `sensor.cozify_energy_last_appliance_event` | The latest event. |
+| `sensor.cozify_energy_active_appliances` | The appliances running now. |
+| `sensor.cozify_energy_consumption_today` | Today's consumption, split per appliance in the attributes. |
+| `sensor.cozify_energy_always_on_power` | The power that is always on. |
+| `binary_sensor.cozify_energy_<appliance>` | On while that appliance runs. |
+
+The select, text and button entities (*Event to name*, *Appliance name*, *Name event* and others) are used by the dashboard to name events. Entities taken over from a Cozify HAN keep their `cozify_han_…` ids.
+
+### Events
+
+Each event fires `cozify_appliance_detected` (recognised) or `cozify_unknown_appliance` (to be named), with `cycle_id`, `power_w`, `duration_s`, `phases`, `label`, `score` and `alternatives`. For example, a notification when the sauna is on:
+
+```yaml
+triggers:
+  - trigger: event
+    event_type: cozify_appliance_detected
+    event_data:
+      label: Sauna
+actions:
+  - action: notify.notify
+    data:
+      message: "The sauna is on ({{ trigger.event.data.power_w }} W)"
+```
+
+### Actions
+
+These work while appliance learning runs; otherwise they say so.
+
+| Action | What it does |
+|---|---|
+| `cozify.label_cycle` | Names an appliance event: `cycle_id`, `name`, `category`. |
+| `cozify.ignore_cycle` | Leaves an event out of the learning: `cycle_id`. |
+| `cozify.learn_from_history` | Finds events in the readings Home Assistant has already recorded: `days`, optional `phase_entities` and `entry_id`. |
+| `cozify.export_cycles` | Returns the learned events as a response, for checking or for a problem report: optional `days`, `offset`, `limit`. |
+
+## Setting it up
+
+**Appliance learning** first asks where the readings come from:
+
+- **A Cozify HAN**: its sensors are found by themselves.
+- **A meter behind a Cozify HUB**: pick the meter.
+- **Another meter: pick its power sensors**.
+- **Take over the appliance learning of a Cozify HAN entry**: for a HAN whose old Cozify HAN integration (1.1) learned appliances (see [Moving](../README.md#moving-from-cozify-han--cozify-hub)).
+
+Then it asks about your home (optional):
+
+| Field | What it is |
+|---|---|
+| **Cozify HAN** | The Cozify HAN entry whose readings are used. Its power per phase, export, reactive power, energy counter and total price are found by themselves. |
+| **Meter** | The meter behind a Cozify HUB. The power of each phase is used when the hub shows it; otherwise the total power. |
+| **Power L1** / **Power L2** / **Power L3** | Another meter's power sensors for the whole house, one per phase. Only one total power? Put it in the L1 field and leave L2 and L3 empty. |
+| **Export L1** / **Export L2** / **Export L3** | Optional: the power fed to the grid, per phase (or the total export in the L1 field), when you have solar panels. It is subtracted from the import. |
+| **Reactive power L1** / **Reactive power L2** / **Reactive power L3** | Optional: reactive power in var or kvar, as many as power sensors. It helps to tell motors from heaters. |
+| **Total power of the house (optional)** | The meter's own total, for the dashboard. Without it the phases are added up. |
+| **Energy counter, imported (optional)** | The meter's kWh counter. It gives exact daily totals; without it they are worked out from the power. |
+| **Electricity price per kWh (optional)** | A sensor with the total price per kWh (EUR/kWh, c/kWh, SEK/kWh, …) for the cost of each appliance. A Cozify HAN's price is used by itself. |
+| **How the home is heated** | District heating, direct electric heating, heat pump, or other (wood, oil, gas). Optional; it keeps the learning from suggesting what the home cannot have. |
+| **What the home has** | The big appliances: electric car, sauna, air source heat pump, water heater, floor heating, engine heater, dishwasher, washing machine, tumble dryer. Optional. |
+| **Brand and model (optional)** | Asked only for the appliances ticked above (**Car or charger**, **Sauna heater**, **Air conditioner or air source heat pump**, **Water heater**, **Floor heating**, **Engine or cabin heater**, **Dishwasher**, **Washing machine**, **Tumble dryer**), for example "Harvia Kivi PI70". A model the integration knows gets an exact starting point. |
+
+The sensors must be power sensors in W or kW (export and import the same), reactive power in var or kvar, and the energy counter in Wh, kWh or MWh; setup says which field is wrong. Everything except the meter can be left empty and changed later under **Configure** (see [Options](#options)). The meter's sensors and the price can be changed later with **Reconfigure** (⋮ on the entry): **Change the meter's sensors**, or **Electricity price** for a Cozify HAN or HUB meter.
+## Options
+
+**Settings → Devices & services → Cozify → Configure** on an appliance learning entry.
+
+**Devices that help**
+
+| Option | Default | What it does |
+|---|---|---|
+| **Known loads to mask (e.g. EV charger status)** | none | Entities that tell when a known load, such as an EV charger, is running (a charging state); power steps while it runs are left out of the learning. |
+| **Devices that give hints (switches, plugs, sensors)** | none | Entities whose changes help to name the events that happen at the same time. |
+| **Use devices around the house automatically (switches, plugs, chargers, heat pumps, temperatures)** | on | Power sensors are subtracted from the readings and name events directly; switches, heat pumps and temperatures become hints. The meter's own sensors are never used. |
+| **Devices to leave out** | none | Entities the automatic hints must not use, for example a second whole-house meter. |
+
+**House and rooms**
+
+| Option | What it does |
+|---|---|
+| **Name of this place** | The name of this entry (Home, Cottage). |
+| **Rooms measured by this meter** | The Home Assistant areas whose devices this meter measures. Empty: all rooms. Matters with several meters; a room belongs to one meter. |
+| **Test device: do not show as a house** | For a meter on a test bench. |
+
+**Household**: **How the home is heated**, **What the home has** and **Brand and model**, the same questions as at setup.
+
+**Tell about an appliance**: **Name**, **Brand and model** and **Description** in your own words. The learning uses what it understands to name the appliance. Writing the same name again changes the description; only the name removes it.
+
+**Report a problem**: **What is it about?**, **When did it happen?**, **What happened?** and **Include the names of my appliances**. The next page gives a finished mail to Cozify support and a report file; nothing is sent from Home Assistant.
+
+## Dashboard
+
+**Settings → Dashboards → Add dashboard → Cozify Energy** (under *Community dashboards*) shows recognised appliances,
+today's consumption and the events to name. Its options are in the dashboard's raw configuration:
+
+```yaml
+strategy:
+  type: custom:cozify-energy
+  advanced: false   # true adds the Learning view: learning from history, the meter, statistics
+  luxury: true      # glowing cards when button-card (Marketplace) is installed
+  language: en      # en, fi or sv; leave out to follow Home Assistant
+```
+
+## Troubleshooting
+
+- **Appliance learning says the meter's sensors were not found:** the meter's own entry must be set up and its sensors enabled. For a Cozify HAN, check that the HAN's power per phase sensors exist; for a Cozify HUB meter, that its power sensor is enabled.
+- **Nothing is recognised:** the learning status sensor's `meter` attribute shows whether readings arrive. A meter that reports seldom (once a minute) misses short events; one total power recognises less than power per phase.
 
 ## The readings
 
@@ -16,22 +141,6 @@ every appliance switching off at once.
 Power per phase (L1, L2, L3) gives the best recognition: an appliance is known by which phases it uses.
 With one total power the learning matches on power and duration only (the phase split of the library is
 ignored), and more events are asked about.
-
-## Settings
-
-Settings -> Devices & services -> Cozify -> the appliance learning entry -> Configure -> Devices that help:
-
-- **Known loads to mask** (optional): entities that are "on"/"charging" while a known big load runs, for example the EV charger status. Events during that time are ignored so they do not pollute the learning.
-- **Devices that give hints** (optional): switches, plugs, lights or sensors. If one changes state when an event starts, the event gets that device as a suggestion. Power sensors count as on (10 W or more) or off, so their small changes are not hints.
-
-## What you get
-
-- `sensor.cozify_energy_unknown_appliance_events`: number of events nobody has named (attribute `events` lists the latest).
-- `sensor.cozify_energy_last_appliance_event`: the last completed event and how sure the guess is.
-- `sensor.cozify_energy_active_appliances`: what seems to be running right now (guess from the start step only).
-- Bus events `cozify_unknown_appliance` and `cozify_appliance_detected` for automations (for example a phone notification with "what was this?").
-- Actions `cozify.label_cycle` (teach the name) and `cozify.ignore_cycle`.
-- Action `cozify.learn_from_history` (see below).
 
 ## Devices around the house
 
