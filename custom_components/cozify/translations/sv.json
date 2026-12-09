@@ -230,6 +230,7 @@
         "menu_options": {
           "general": "Integrationen: uppdateringsintervall, liveström, entitetsnamn",
           "pricing": "Pris och tariffer: marginal, överföring, skatt, avgifter",
+          "alarms": "Larm: huvudsäkring och effekttariff",
           "han_report": "Rapportera ett fel: ett färdigt mejl till supporten",
           "describe": "Berätta om en apparat: vad, hur, när, märke",
           "house": "Rum: vilka rum den här mätaren mäter",
@@ -313,6 +314,15 @@
         "data_description": {
           "cheap_hours": "Billig el nu är på under så här många av dygnets billigaste timmar.",
           "price_low": "Prisets färger på dashboarden."
+        }
+      },
+      "alarms": {
+        "title": "Larmgränser",
+        "description": "Varnar när en fas bär mer än denna andel av huvudsäkringen i 10 sekunder. Effektavgiftslarmet följer medeleffekten för de senaste kvartarna i rad (4 = 60 minuter, enligt Energimyndighetens föreskrift som gäller senast från 2029) och varnar när den är på väg över gränsen. Avgiften gäller delen över 8 kW, så det är grundvärdet; med 0 är gränsen månadens högsta värde. Vissa nätbolag använder redan en annan regel: ställ in antal kvartar och gräns efter ditt nätbolag.",
+        "data": {
+          "warn_pct": "Varna vid denna andel av huvudsäkringen (%)",
+          "effect_limit": "Gräns för effektavgiftslarm (kW, 0 = månadens högsta värde)",
+          "periods": "Antal kvartar i rad (4 = 60 minuter)"
         }
       },
       "han_report": {
@@ -467,6 +477,7 @@
       "wrong_hub": "En annan HUB svarar på den här adressen. Ange den här hubbens adress."
     },
     "abort": {
+      "alarms_not_ready": "Larmen är inte klara än. Försök igen om en minut.",
       "no_meters": "Ingen mätare bakom den här hubben lär sig apparater: bara 3-fasmätare gör det. Hubben måste vara ansluten."
     }
   },
