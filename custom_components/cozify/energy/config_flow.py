@@ -13,8 +13,8 @@ from homeassistant import config_entries
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import selector
 
-from .const import ENERGY, EXPORT, KIND, KIND_ENERGY, NAME, POWER, PRICE, REACTIVE, SOURCE, SOURCE_ENTITIES
-from .const import TOTAL_POWER
+from .const import ENERGY, ENTITY_NAMES, EXPORT, KIND, KIND_ENERGY, NAME, NAMES_ENGLISH, NAMES_LANGUAGE, POWER, PRICE
+from .const import REACTIVE, SOURCE, SOURCE_ENTITIES, TOTAL_POWER
 from .source import ENERGY_UNITS, POWER_UNITS
 
 PHASES = ("l1", "l2", "l3")
@@ -181,7 +181,7 @@ class EnergyFlow:
         """The last page of the guide: what else there is, and where."""
         if user_input is not None:
             return self.async_create_entry(title=self._title, data=self._data,
-                                           options={**self._options, "setup_done": True})
+                                           options={ENTITY_NAMES: NAMES_ENGLISH, **self._options, "setup_done": True})
         return self.async_show_form(step_id="more", data_schema=vol.Schema({}))
 
     async def async_step_energy_reconfigure(self, user_input=None):
@@ -218,8 +218,11 @@ class LearningOptions:
 
     def _learning_menu(self, step_id: str):
         from .report import PROBLEM_REPORT
+        # the names of a Cozify HAN's or HUB's learning entities follow that entry's own names option
+        names = ["names"] if self._learning().host.data.get(KIND) == KIND_ENERGY else []
         return self.async_show_menu(step_id=step_id, menu_options=[
-            "learning_role", "describe", "house", "household", "learning", *(["report"] if PROBLEM_REPORT else [])])
+            "learning_role", "describe", "house", "household", "learning", *names,
+            *(["report"] if PROBLEM_REPORT else [])])
 
     def _save(self, user_input):
         # each step changes its own settings and keeps the others (and the host entry's own options)
@@ -252,6 +255,16 @@ class LearningOptions:
     def _text(self):
         return selector.TextSelector(selector.TextSelectorConfig(
             type=selector.TextSelectorType.TEXT, autocomplete="off"))
+
+    async def async_step_names(self, user_input=None):
+        """Entity names: English (the default) or the language of Home Assistant. The ids are English either way."""
+        if user_input is not None:
+            return self._save({ENTITY_NAMES: user_input[ENTITY_NAMES]})
+        return self.async_show_form(step_id="names", data_schema=vol.Schema({
+            vol.Required(ENTITY_NAMES, default=self._lopts().get(ENTITY_NAMES, NAMES_ENGLISH)):
+                selector.SelectSelector(selector.SelectSelectorConfig(
+                    options=[NAMES_ENGLISH, NAMES_LANGUAGE], translation_key=ENTITY_NAMES,
+                    mode=selector.SelectSelectorMode.LIST))}))
 
     async def async_step_report(self, user_input=None):
         """Report a problem: what it is about and what happened, in the user's own words."""

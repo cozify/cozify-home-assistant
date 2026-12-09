@@ -11,12 +11,12 @@ import logging
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.helpers import device_registry as dr, entity_registry as er
+from homeassistant.helpers import device_registry as dr, entity_registry as er, translation
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.event import async_track_time_interval
 
-from .api import CozifyHubApi, CozifyHubApiError
+from .api import CozifyHubApi, CozifyHubApiError, hub_mac
 from .const import (
     API_ENVIRONMENT_PRODUCTION,
     CONF_API_ENVIRONMENT,
@@ -32,7 +32,6 @@ from .const import (
     CONNECTION_MODE_LOCAL,
     DOMAIN,
     MANUFACTURER,
-    PLATFORMS,
 )
 from homeassistant.exceptions import ConfigEntryNotReady
 
@@ -52,9 +51,11 @@ from .connection import (
     remote_not_ready,
 )
 from .coordinator import CozifyHubCoordinator
+from .dashboard import async_setup_dashboard
 from ..common import release_device
 from ..takeover import async_take_over
 from .han_link import HAN_READER, find_han_device, han_serial, hub_device, hub_identifier
+from .readonly import is_read_only, platforms_for
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -87,6 +88,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: CozifyHubConfigEntry) ->
         api_environment=entry.data.get(CONF_API_ENVIRONMENT, API_ENVIRONMENT_PRODUCTION),
         hub_version=entry.data.get(CONF_HUB_VERSION),
         cloud_url=entry.data.get(CONF_CLOUD_URL),
+        read_only=is_read_only(entry),
     )
     coordinator = CozifyHubCoordinator(
         hass, api,
@@ -110,11 +112,17 @@ async def async_setup_entry(hass: HomeAssistant, entry: CozifyHubConfigEntry) ->
     if api.hub_version and api.hub_version != entry.data.get(CONF_HUB_VERSION):
         hass.config_entries.async_update_entry(entry, data={**entry.data, CONF_HUB_VERSION: api.hub_version})
     entry.runtime_data = coordinator
-    _register_hub_device(hass, entry, api)  # before the platforms: their devices are connected via the hub
+    await async_setup_dashboard(hass)    # the dashboard strategy, served once whatever the number of hubs
+    from .report import async_setup_report
+    async_setup_report(hass)    # report a problem: the mail and file are prepared here, sent by the user
+    coordinator.loaded_platforms = platforms_for(entry)  # what was loaded is what is unloaded, whatever the mode is then
+    coordinator.hub_device_id = _register_hub_device(hass, entry, api)  # before the platforms: their devices are connected via the hub
     _link_han_readers(hass, coordinator)
     _suggest_han_entries(hass, entry, coordinator)
     was_on = _entity_devices(hass, entry)
-    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    # the English names of the device classes, so that names and entity ids can stay English in any language
+    await translation.async_get_translations(hass, "en", "entity_component", set(coordinator.loaded_platforms))
+    await hass.config_entries.async_forward_entry_setups(entry, coordinator.loaded_platforms)
     _remove_entities_no_longer_made(hass, entry, coordinator)
     _remove_linked_hub_devices(hass, entry, coordinator)
     _set_linked_visibility(hass, entry, coordinator, was_on)
@@ -133,7 +141,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: CozifyHubConfigEntry) ->
 
 
 async def _options_changed(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """New options (the learning of a meter): start again. The sign-in renewed in the data must not."""
+    """New options (the hub's settings, the learning of a meter): start again. Not for the entry's data, which the
+    coordinator and the session upkeep keep up to date (credentials, firmware version, cloud address); a changed
+    address or connection mode reloads the entry where it is changed (the options flow, discovery, connection.py)."""
     coordinator = getattr(entry, "runtime_data", None)
     if coordinator is not None and getattr(coordinator, "options", None) == dict(entry.options):
         return
@@ -159,7 +169,7 @@ async def _renew_session_first(hass: HomeAssistant, entry: ConfigEntry) -> None:
         _LOGGER.exception("Unexpected error renewing the Cozify sign-in at setup")
         result = FAILED
     if result == FAILED and hub_key_expired(entry):
-        raise ConfigEntryNotReady("The hub key has expired and the Cozify cloud did not renew it yet")
+        raise ConfigEntryNotReady(translation_domain=DOMAIN, translation_key="hub_key_expired")
 
 
 @callback
@@ -298,26 +308,45 @@ def _han_change_listener(hass: HomeAssistant, entry: ConfigEntry, coordinator: C
 
 
 @callback
-def _register_hub_device(hass: HomeAssistant, entry: ConfigEntry, api: CozifyHubApi) -> None:
-    """The hub itself as a device, identified by its hub id; the devices connected to it point to it."""
+def _register_hub_device(hass: HomeAssistant, entry: ConfigEntry, api: CozifyHubApi) -> str | None:
+    """The hub itself as a device, identified by its hub id; the devices connected to it point to it.
+    Returns the device's registry id (None without a hub id)."""
     hub_id = entry.data.get(CONF_HUB_ID) or entry.unique_id
     if not hub_id:
-        return
-    dr.async_get(hass).async_get_or_create(
+        return None
+    mac = hub_mac(hub_id)  # a hub's id carries its MAC address: the device shows as that network device
+    registry = dr.async_get(hass)
+    connection = (dr.CONNECTION_NETWORK_MAC, dr.format_mac(mac)) if mac else None
+    if connection is not None:
+        holder = registry.async_get_device(connections={connection})
+        if holder is not None and (DOMAIN, hub_identifier(hub_id)) not in holder.identifiers:
+            connection = None  # another device (the old integration's, say) still holds this MAC: it keeps it
+    return registry.async_get_or_create(
         config_entry_id=entry.entry_id,
         identifiers={(DOMAIN, hub_identifier(hub_id))},
+        connections={connection} if connection else set(),
         name=api.hub_info.get("name") or entry.data.get(CONF_HUB_NAME) or entry.title,
         manufacturer=MANUFACTURER,
         model="Cozify HUB",
         sw_version=api.hub_version,
-    )
+    ).id
+
+
+def _is_scene_rule_or_alarm(unique_id: str, hub_id: str | None) -> bool:
+    """A scene, a rule or an alarm of the hub (what the current release makes of them; the older mirrors of a
+    rule's state are not these)."""
+    return (unique_id.startswith("hub_scene_")
+            or (f"hub_{hub_id}_rule_" in unique_id and "_rule_state_" not in unique_id)
+            or f"hub_{hub_id}_alarm" in unique_id)
 
 
 @callback
 def _remove_entities_no_longer_made(hass: HomeAssistant, entry: ConfigEntry, coordinator: CozifyHubCoordinator) -> None:
     """Remove the entities an older release made that this one does not (a light's colour temperature read as a
     temperature sensor, a thermostat's separate switch), for devices the hub still has. A device the hub does not
-    list right now keeps its entities."""
+    list right now keeps its entities, and scenes, rules and alarms are never removed here. Generic entities (``hub_{device id}_x_{attribute}``) are never removed here."""
+    if is_read_only(entry):
+        return  # the controlling entities are not made in this mode; they stay for when it ends
     ent_reg, dev_reg = er.async_get(hass), dr.async_get(hass)
     present = set(coordinator.data["devices"])
     for entity in er.async_entries_for_config_entry(ent_reg, entry.entry_id):
@@ -330,7 +359,11 @@ def _remove_entities_no_longer_made(hass: HomeAssistant, entry: ConfigEntry, coo
             continue  # made in this setup
         device = dev_reg.async_get(entity.device_id) if entity.device_id else None
         hub_ids = {ident for domain, ident in (device.identifiers if device else ()) if domain == DOMAIN}
-        if hub_ids & {hub_identifier(d) for d in present}:
+        if any(entity.unique_id.startswith(f"{ident}_x_") for ident in hub_ids):
+            continue  # a generic entity of an attribute the hub documents: it exists only while the hub reports it
+        if _is_scene_rule_or_alarm(entity.unique_id, coordinator.hub_id):
+            continue  # a first poll that lacks a side list must not delete what the user named and placed
+        if hub_ids & ({hub_identifier(d) for d in present} | {hub_identifier(coordinator.hub_id)}):
             _LOGGER.info("Removing %s: this release no longer provides it", entity.entity_id)
             ent_reg.async_remove(entity.entity_id)
 
@@ -347,4 +380,4 @@ async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
 async def async_unload_entry(hass: HomeAssistant, entry: CozifyHubConfigEntry) -> bool:
     """Unload a Cozify HUB. Its relay refusals are forgotten: the next setup (a reload) asks the relay at once."""
     async_clear_refusal(hass, entry)
-    return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+    return await hass.config_entries.async_unload_platforms(entry, entry.runtime_data.loaded_platforms)
