@@ -179,14 +179,15 @@ def is_hub_meter(device: dict) -> bool:
 def hub_learnings(entry: ConfigEntry) -> list[Learning]:
     """A Cozify HUB entry's learnings: one per 3-phase meter behind it, on the meter's device. A reader that a
     Cozify HAN entry shows is that HAN's (its HAN entry learns)."""
-    from ..hub.han_link import hub_identifier
+    from ..hub.han_link import has_han_entry, hub_identifier
 
     coordinator = getattr(entry, "runtime_data", None)
     devices = ((getattr(coordinator, "data", None) or {}).get("devices") or {})
     links = getattr(coordinator, "han_links", {}) or {}
+    hass = getattr(coordinator, "hass", None)
     out = []
     for device_id, device in sorted(devices.items(), key=lambda kv: (str(kv[1].get("name") or kv[0]).lower(), kv[0])):
-        if device_id in links or not is_hub_meter(device):
+        if device_id in links or not is_hub_meter(device) or (hass is not None and has_han_entry(hass, device)):
             continue
         name = str(device.get("name") or device_id)
         data = {SOURCE: SOURCE_HUB, METER_ENTRY: entry.entry_id, METER_DEVICE: device_id}

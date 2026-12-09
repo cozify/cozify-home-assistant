@@ -57,7 +57,14 @@ not found on the network can be used through the Cozify cloud instead (remote us
 switches to the local connection by itself as soon as it is found. Meters behind the hub show their power, energy and per-phase readings.
 
 A Cozify HAN that the hub also reads is one device: when it is set up as a Cozify HAN too, the hub leaves the readings
-to it. **[More about Cozify HUB →](docs/HUB.md)**
+to it. A ready-made dashboard shows the rooms, scenes, sensors and rules of the hub.
+
+Setting it up asks for the **E-mail address** of your Cozify account and the sign-in code mailed to it, then the
+**HUB** to use (and, only when the hub is not found on the network, **The HUB's IP address (e.g. 192.0.2.75)**). The
+options (**Configure**) are **Hub address (IP address or host name)**, **Read-only (never write to the hub)**,
+**Entity names** (English or the language of Home Assistant) and **Reverse curtain and blind positions** (shown when
+the hub has curtains). **Report a problem** asks **What is it about?**, **When did it happen?** and **What happened?**.
+**[More about Cozify HUB →](docs/HUB.md)**
 
 ### Appliance learning
 
@@ -137,18 +144,18 @@ the devices or in your Cozify account. Appliance learning keeps its database in 
 
 ## Options and dashboards
 
-**Settings → Devices & services → Cozify → Configure** on an entry opens its options; on a Cozify HUB they are the
-appliance learning of its meters. The ready-made dashboards are under **Settings → Dashboards → Add dashboard**:
-*Cozify HAN* for the meter and *Cozify Energy* for appliance learning, one tab per learning meter. The options and
-the dashboards' settings are on the [Cozify HAN](docs/HAN.md#options), [Cozify HUB](docs/HUB.md#options) and
-[appliance learning](docs/APPLIANCE_LEARNING.md#options) pages.
+**Settings → Devices & services → Cozify → Configure** on an entry opens its options; on a Cozify HUB they are its
+settings and the appliance learning of its meters. The ready-made dashboards are under **Settings → Dashboards → Add
+dashboard**: *Cozify HAN* for the meter, *Cozify HUB* for a hub and *Cozify Energy* for appliance learning, one tab per
+learning meter. The options and the dashboards' settings are on the [Cozify HAN](docs/HAN.md#options),
+[Cozify HUB](docs/HUB.md#options) and [appliance learning](docs/APPLIANCE_LEARNING.md#options) pages.
 
 ## Troubleshooting
 
 Each product's own problems are on its page: [Cozify HAN](docs/HAN.md#troubleshooting), [Cozify HUB](docs/HUB.md#troubleshooting), [appliance learning](docs/APPLIANCE_LEARNING.md#troubleshooting).
 
 - **The move waits:** the old Cozify HAN or Cozify HUB entry is still in use. Disable it; the move finishes by itself.
-- **Report a problem:** *Configure → Report a problem* (on a Cozify HAN, or in a meter's appliance learning) prepares a mail to Cozify support with what the integration knows. Read the mail and the report file before you send them; appliance names can be left out on the same page.
+- **Report a problem:** *Configure → Report a problem* (on a Cozify HAN, a Cozify HUB, or in a meter's appliance learning) prepares a mail to Cozify support with what the integration knows. Read the mail and the report file before you send them; a HUB report carries the hub ID on purpose, so that support can find the hub, and nothing else that names it; appliance names can be left out on the same page.
 - Debug logging in `configuration.yaml`:
   ```yaml
   logger:
