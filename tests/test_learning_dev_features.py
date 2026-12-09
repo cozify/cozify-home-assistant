@@ -1,5 +1,5 @@
 """The development features on top of the meters' own appliance learning (energy/learning.py): the hub's own
-settings next to its meters' learning and the learning entities of a hub in read-only mode."""
+settings next to its meters' learning, the names option and the learning entities of a hub in read-only mode."""
 from unittest.mock import patch
 
 from homeassistant.data_entry_flow import FlowResultType
@@ -8,6 +8,7 @@ from custom_components.cozify.const import DOMAIN
 from custom_components.cozify.hub.readonly import READ_ONLY_PLATFORMS
 
 from .common import MockConfigEntry
+from .han.conftest import mock_han, setup_han  # noqa: F401 - the fixture
 from .hub.conftest import DEVICES, HUB_ID, entry_data, hub_api  # noqa: F401 - the fixture
 from .test_learning_layer import METER_3EM, _learning_entities
 
@@ -34,6 +35,7 @@ async def test_a_hub_offers_its_settings_and_each_meter_s_learning(hass, hub_api
     assert (result["type"], result["step_id"]) == (FlowResultType.FORM, "hub_meter")     # two meters: which one
     result = await hass.config_entries.options.async_configure(result["flow_id"], {"meter": "dev-3em-2"})
     assert result["type"] is FlowResultType.MENU and result["step_id"] == "learning_menu"
+    assert "names" not in result["menu_options"]        # a hub's learning entities follow the hub's own names
     flow = hass.config_entries.options._progress[result["flow_id"]]
     assert flow._learning().key == "hub_dev-3em-2"
     hass.config_entries.options.async_abort(result["flow_id"])
@@ -56,4 +58,13 @@ async def test_a_hub_in_read_only_mode_keeps_its_meters_learning(hass, hub_api, 
     domains = {e.domain for e in _learning_entities(hass, hub.entry_id)}
     assert {"select", "text", "button", "switch", "sensor"} <= domains
     assert hass.states.get("switch.heat_pump_circuit_appliance_learning").state == "on"
+
+
+async def test_a_han_s_learning_has_no_names_step_of_its_own(hass, mock_han, tmp_path):  # noqa: F811
+    mock_han()
+    han = await setup_han(hass, {"prefer_sse": False}, tmp_path)
+    result = await hass.config_entries.options.async_init(han.entry_id)
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "learning_menu"})
+    assert result["type"] is FlowResultType.MENU and "names" not in result["menu_options"]
+    hass.config_entries.options.async_abort(result["flow_id"])
 

@@ -112,7 +112,8 @@ class HanFlow:
         )
 
     def _create_han(self, title: str, host: str):
-        return self.async_create_entry(title=title, data={KIND: KIND_HAN, CONF_HOST: host})
+        return self.async_create_entry(title=title, data={KIND: KIND_HAN, CONF_HOST: host},
+                                         options={ENTITY_NAMES: NAMES_ENGLISH})
 
     async def _async_han_zeroconf(self, discovery_info):
         """Found over mDNS (the HAN announces itself as Cozify-HAN-*, vendor=Cozify, model=HAN).
@@ -397,7 +398,7 @@ class HanOptionsFlow(LearningOptions, config_entries.OptionsFlow):
                 ): bool,
                 vol.Optional(
                     ENTITY_NAMES,
-                    default=opts.get(ENTITY_NAMES, NAMES_LANGUAGE)
+                    default=opts.get(ENTITY_NAMES, NAMES_ENGLISH)
                 ): selector.SelectSelector(selector.SelectSelectorConfig(
                     options=[NAMES_ENGLISH, NAMES_LANGUAGE], translation_key=ENTITY_NAMES,
                     mode=selector.SelectSelectorMode.LIST)),

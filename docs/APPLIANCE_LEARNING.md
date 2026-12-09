@@ -140,6 +140,8 @@ Appliance learning entries of a Cozify HAN or of a meter behind a hub, made by t
 
 **Tell about an appliance**: **Name**, **Brand and model** and **Description** in your own words. The learning uses what it understands to name the appliance. Writing the same name again changes the description; only the name removes it.
 
+**Entity names**: *English* (the default) or the language of Home Assistant; entity ids are English either way. Only in another meter's learning entry: on a Cozify HAN or a Cozify HUB the learning's entities follow that entry's own **Entity names** setting.
+
 **Report a problem**: **What is it about?**, **When did it happen?**, **What happened?** and **Include the names of my appliances**. The next page gives a finished mail to Cozify support and a report file; nothing is sent from Home Assistant.
 
 ## Dashboard

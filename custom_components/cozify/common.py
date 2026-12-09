@@ -51,7 +51,8 @@ class EntityNamesMixin:
     device, a renamed entity) is never touched. The option reloads the entry when it is changed.
     It reaches into two private members of the entity class (``_name_internal``) and the platform's
     ``default_language_platform_translations``; ``tests/hub/test_entity_names.py`` guards both on every release
-    this integration supports, and a core without the second keeps the language names. The Cozify HUB uses it.
+    this integration supports, and a core without the second keeps the language names. The Cozify HUB and
+    appliance learning use it.
     """
 
     def _english(self) -> tuple[Any, Any] | None:

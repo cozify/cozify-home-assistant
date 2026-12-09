@@ -30,7 +30,7 @@ KIND_HUB = "hub"            # one Cozify HUB and the devices behind it
 KIND_ENERGY = "energy"      # appliance learning of another integration's meter
 KINDS = (KIND_HAN, KIND_HUB, KIND_ENERGY)
 
-# Entity names (docs/ENTITY_NAMES_STANDARD.md): the option `entity_names` of a Cozify HUB, English by default.
+# Entity names (docs/ENTITY_NAMES_STANDARD.md): the option `entity_names` of every kind, English by default.
 ENTITY_NAMES = "entity_names"
 NAMES_ENGLISH = "english"
 NAMES_LANGUAGE = "language"
