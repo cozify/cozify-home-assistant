@@ -11,3 +11,6 @@ DEFAULT_PREFER_SSE = True
 ENTITY_NAMES = "entity_names"
 NAMES_ENGLISH = "english"
 NAMES_LANGUAGE = "language"
+
+# Seconds between reads of the meter when the option is not set
+DEFAULT_INTERVAL = 5
