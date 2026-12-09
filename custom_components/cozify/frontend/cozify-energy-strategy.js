@@ -15,7 +15,6 @@
  *                     learning from history)
  *   luxury:   true    glowing cards when button-card is installed (from the Marketplace);
  *                     built-in cards otherwise
- *   language:         sv, fi or en; empty follows Home Assistant
  *   entry_id:         which entry (meter), when there are several
  *
  * The entities are looked up with the websocket command cozify/energy_dashboard,
@@ -46,7 +45,7 @@ const STR = {
     mirror: "the meter itself", no_metered: "No metered devices found.", hints: "Hints", phase_short: "phase",
     no_meter: "Add appliance learning under Settings → Devices & services → Cozify first.", opt_advanced: "Advanced: the Learning tab",
     opt_luxury: "Luxury cards (needs button-card from the Marketplace)", opt_entry_id: "Meter",
-    opt_language: "Language (empty: same as Home Assistant)", when: "When", suggestion: "Suggestion", q_title: "What was it?",
+    when: "When", suggestion: "Suggestion", q_title: "What was it?",
     u_title: "How it is used", u_runs: "Runs about {0} times a day", u_runs_rare: "Has run {0} times in two weeks",
     u_len: "for about {0} each time", u_every: "about every {0}", u_power: "draws about {0}", u_phase1: "on one phase",
     u_phaseN: "on {0} phases", u_instant: "starts at full power at once", u_ramps: "ramps up slowly",
@@ -58,7 +57,7 @@ const STR = {
     d_month: "This month", d_measured: "Measured by the device itself", d_derived: "Seen in its own temperature",
     d_named: "Named by you", d_guess: "A guess: confirm it if it is right", flow_base: "Always on",
     period_title: "Last 7 days and this month", p_week: "7 days", p_month: "Month",
-    p_none: "Collected from today on. Come back tomorrow.", per_total: "Total", fix_new: "New name", fix_rename: "Rename",
+    p_none: "Collected from today on. Come back tomorrow.", per_total: "Total", fix_new: "New name", fix_make: "Make", optional: "optional", fix_model: "Model", fix_type: "Type", fix_type_custom: "Other type", fix_hint: "Make and model help Cozify recognise it. Example: Miele, WMH 121 WPS.", fix_rename: "Rename",
     fix_confirm: "It is right", fix_remove: "Remove", fix_wrong: "Wrong or unknown",
     fix_wrong_q: "Is the guess wrong, or do you not know what this is? These events are asked about again, and this guess is not made for this kind of consumption any more.",
     fix_remove_q: "Remove this appliance? Its events are asked about again.",
@@ -67,6 +66,11 @@ const STR = {
     q_times: "This has happened {0} times lately. Name it once and all of them are named.", q_tap: "Tap what it was:",
     q_other: "Something else? Write its name", q_save: "Save name", q_later: "Ask me later", q_never: "Never ask about this",
     q_done: "All caught up. New events show up here when something unknown starts.", q_phase1: "one phase", q_phaseN: "{0} phases",
+    settings: "Settings", set_more: "More",
+    set_configure: "Change settings", set_configure_d: "House and rooms, household, learning, entity names",
+    set_report: "Report a problem", set_report_d: "A finished mail to support",
+    set_repairs: "Notices and repairs", set_repairs_d: "Things that need your attention",
+    set_note: "The settings of appliance learning are in Change settings. Changing them reloads the integration for a moment.",
     disclaimer: "Cozify supports this integration on a best-effort basis. It is a contribution to the ecosystem by Cozify and open to the community for further development.",
     today_flow: "Where the electricity went today", flow_title: "Where it went", flow_week: "7 days", flow_month: "Month",
     flow_unknown: "Not identified", flow_known: "identified", flow_none: "No consumption measured yet today", flow_total: "Today",
@@ -96,7 +100,7 @@ const STR = {
     mirror: "mätaren själv", no_metered: "Inga effektmätta enheter hittade.", hints: "Ledtrådar", phase_short: "fas",
     no_meter: "Lägg först till appinlärningen under Inställningar → Enheter och tjänster → Cozify.",
     opt_advanced: "Avancerat: fliken Inlärning", opt_luxury: "Lyxkort (kräver button-card från Marketplace)",
-    opt_entry_id: "Mätare", opt_language: "Språk (tomt: samma som Home Assistant)", when: "När", suggestion: "Förslag",
+    opt_entry_id: "Mätare", when: "När", suggestion: "Förslag",
     q_title: "Vad var det?", u_title: "Så används den", u_runs: "Går ungefär {0} gånger per dygn",
     u_runs_rare: "Har gått {0} gånger på två veckor", u_len: "i ungefär {0} åt gången", u_every: "ungefär var {0}",
     u_power: "drar ungefär {0}", u_phase1: "på en fas", u_phaseN: "på {0} faser", u_instant: "startar på full effekt direkt",
@@ -108,7 +112,7 @@ const STR = {
     d_today: "I dag", d_week: "7 dagar", d_month: "Den här månaden", d_measured: "Mäts av enheten själv",
     d_derived: "Syns i sin egen temperatur", d_named: "Namngiven av dig", d_guess: "En gissning: bekräfta om den stämmer",
     flow_base: "Alltid på", period_title: "Senaste 7 dagarna och den här månaden", p_week: "7 dagar", p_month: "Månad",
-    p_none: "Samlas in från och med i dag. Titta igen i morgon.", per_total: "Totalt", fix_new: "Nytt namn",
+    p_none: "Samlas in från och med i dag. Titta igen i morgon.", per_total: "Totalt", fix_new: "Nytt namn", fix_make: "Märke", optional: "valfritt", fix_model: "Modell", fix_type: "Typ", fix_type_custom: "Annan typ", fix_hint: "Märke och modell hjälper Cozify att känna igen den. Exempel: Miele, WMH 121 WPS.",
     fix_rename: "Byt namn", fix_confirm: "Den stämmer", fix_remove: "Ta bort", fix_wrong: "Fel eller okänd",
     fix_wrong_q: "Är gissningen fel, eller vet du inte vad det här är? Händelserna frågas om igen, och den här gissningen görs inte längre för den här sortens förbrukning.",
     fix_remove_q: "Ta bort den här apparaten? Dess händelser frågas om igen.",
@@ -117,6 +121,11 @@ const STR = {
     q_times: "Det här har hänt {0} gånger på sistone. Döp det en gång, så får alla namnet.", q_tap: "Tryck på vad det var:",
     q_other: "Något annat? Skriv namnet", q_save: "Spara namn", q_later: "Fråga senare", q_never: "Fråga aldrig om detta",
     q_done: "Allt är besvarat. Nya händelser visas här när något okänt startar.", q_phase1: "en fas", q_phaseN: "{0} faser",
+    settings: "Inställningar", set_more: "Mer",
+    set_configure: "Ändra inställningar", set_configure_d: "Hus och rum, hushåll, inlärning, entitetsnamn",
+    set_report: "Rapportera ett fel", set_report_d: "Ett färdigt mejl till supporten",
+    set_repairs: "Meddelanden och reparationer", set_repairs_d: "Sådant som behöver din uppmärksamhet",
+    set_note: "Apparatinlärningens inställningar finns under Ändra inställningar. När du ändrar dem laddas integrationen om en kort stund.",
     disclaimer: "Cozify stöder den här integrationen i mån av möjlighet. Den är ett bidrag till ekosystemet från Cozify och är öppen för gemenskapen att utveckla vidare.",
     today_flow: "Vart elen gick i dag", flow_title: "Vart elen gick", flow_week: "7 dagar", flow_month: "Månad",
     flow_unknown: "Inte identifierat", flow_known: "identifierat", flow_none: "Ingen förbrukning uppmätt ännu i dag",
@@ -146,7 +155,7 @@ const STR = {
     subtracting: "vähennetään", learning_n: "oppii", mirror: "mittari itse", no_metered: "Tehoa mittaavia laitteita ei löytynyt.",
     hints: "Vihjeet", phase_short: "vaihe", no_meter: "Lisää ensin laitteiden tunnistus kohdassa Asetukset → Laitteet ja palvelut → Cozify.",
     opt_advanced: "Edistynyt: Oppiminen-välilehti", opt_luxury: "Ylelliset kortit (vaatii button-cardin Marketplacesta)",
-    opt_entry_id: "Mittari", opt_language: "Kieli (tyhjä: sama kuin Home Assistantissa)", when: "Milloin", suggestion: "Ehdotus",
+    opt_entry_id: "Mittari", when: "Milloin", suggestion: "Ehdotus",
     q_title: "Mikä se oli?", u_title: "Näin sitä käytetään", u_runs: "Käy noin {0} kertaa vuorokaudessa",
     u_runs_rare: "On käynyt {0} kertaa kahdessa viikossa", u_len: "noin {0} kerrallaan", u_every: "noin {0} välein",
     u_power: "ottaa noin {0}", u_phase1: "yhdellä vaiheella", u_phaseN: "{0} vaiheella",
@@ -158,7 +167,7 @@ const STR = {
     d_now: "Nyt", d_today: "Tänään", d_week: "7 päivää", d_month: "Tämä kuukausi", d_measured: "Laite mittaa itse",
     d_derived: "Näkyy omassa lämpötilassaan", d_named: "Sinun nimeämäsi", d_guess: "Arvaus: vahvista, jos se on oikein",
     flow_base: "Aina päällä", period_title: "Viimeiset 7 päivää ja tämä kuukausi", p_week: "7 päivää", p_month: "Kuukausi",
-    p_none: "Kerätään tästä päivästä alkaen. Katso huomenna uudelleen.", per_total: "Yhteensä", fix_new: "Uusi nimi",
+    p_none: "Kerätään tästä päivästä alkaen. Katso huomenna uudelleen.", per_total: "Yhteensä", fix_new: "Uusi nimi", fix_make: "Merkki", optional: "valinnainen", fix_model: "Malli", fix_type: "Tyyppi", fix_type_custom: "Muu tyyppi", fix_hint: "Merkki ja malli auttavat Cozifyta tunnistamaan sen. Esimerkki: Miele, WMH 121 WPS.",
     fix_rename: "Nimeä uudelleen", fix_confirm: "Se on oikein", fix_remove: "Poista", fix_wrong: "Väärä tai tuntematon",
     fix_wrong_q: "Onko arvaus väärä, tai etkö tiedä mikä tämä on? Tapahtumista kysytään uudelleen, eikä tätä arvausta enää tehdä tällaiselle kulutukselle.",
     fix_remove_q: "Poistetaanko tämä laite? Sen tapahtumista kysytään uudelleen.",
@@ -169,6 +178,11 @@ const STR = {
     q_never: "Älä kysy tästä enää",
     q_done: "Kaikkeen on vastattu. Uudet tapahtumat näkyvät tässä, kun jotain tuntematonta käynnistyy.", q_phase1: "yksi vaihe",
     q_phaseN: "{0} vaihetta",
+    settings: "Asetukset", set_more: "Lisää",
+    set_configure: "Muuta asetuksia", set_configure_d: "Talo ja huoneet, kotitalous, oppiminen, entiteettien nimet",
+    set_report: "Ilmoita viasta", set_report_d: "Valmis viesti tukeen",
+    set_repairs: "Ilmoitukset ja korjaukset", set_repairs_d: "Asiat, jotka tarvitsevat huomiotasi",
+    set_note: "Laitteiden oppimisen asetukset ovat kohdassa Muuta asetuksia. Kun muutat niitä, integraatio latautuu hetkeksi uudelleen.",
     disclaimer: "Cozify tukee tätä integraatiota mahdollisuuksien mukaan. Se on Cozifyn panos ekosysteemiin ja avoin yhteisön jatkokehitykselle.",
     today_flow: "Mihin sähkö meni tänään", flow_title: "Mihin sähkö meni", flow_week: "7 päivää", flow_month: "Kuukausi",
     flow_unknown: "Tunnistamaton", flow_known: "tunnistettu", flow_none: "Kulutusta ei ole vielä mitattu tänään",
@@ -180,8 +194,9 @@ const STR = {
   },
 };
 
-const lang = (hass, forced) => {
-  if (forced && STR[forced]) return forced;
+// Everything follows the language of Home Assistant (English when it is not offered); the dashboard has no
+// language setting of its own, and one stored by an earlier version is ignored.
+const lang = (hass) => {
   const l = ((hass && ((hass.locale && hass.locale.language) || hass.language)) || navigator.language || "en")
     .slice(0, 2).toLowerCase();
   return STR[l] ? l : "en";
@@ -193,7 +208,8 @@ const T = (l, key, ...args) => {
 };
 
 // --- luxury building blocks (custom:button-card, styles inline) ----------------
-function luxButton({ name, icon, rgb, tap_action, entity, nameJs, busyJs }) {
+// A glass button; desc (a text, or a [[[ ]]] template) is a small description under the title (settings cards).
+function luxButton({ name, icon, rgb, tap_action, entity, nameJs, busyJs, desc }) {
   const busy = busyJs ? `(${busyJs})` : "false";
   const card = {
     type: "custom:button-card", name: nameJs ? `[[[ return ${nameJs}; ]]]` : name,
@@ -205,7 +221,7 @@ function luxButton({ name, icon, rgb, tap_action, entity, nameJs, busyJs }) {
         { border: `1px solid rgba(${rgb},0.6)` },
         { "box-shadow": `0 0 14px rgba(${rgb},0.30)` },
         { animation: busyJs ? `[[[ return ${busy} ? 'chpuls 1.6s ease-in-out infinite' : 'none'; ]]]` : "none" }],
-      grid: [{ "grid-template-areas": "\"i n\"" }, { "grid-template-columns": "28px 1fr" }, { "column-gap": "8px" }],
+      grid: [{ "grid-template-areas": desc ? "\"i n\" \"i d\"" : "\"i n\"" }, { "grid-template-columns": "28px 1fr" }, { "column-gap": "8px" }],
       icon: [{ width: "22px" }, { color: `rgb(${rgb})` }, { filter: `drop-shadow(0 0 5px rgba(${rgb},0.9))` },
         { animation: busyJs ? `[[[ return ${busy} ? 'rotating 1.2s linear infinite' : 'none'; ]]]` : "none" }],
       name: [{ "justify-self": "start" }, { "font-size": "14px" }, { "font-weight": "600" },
@@ -213,6 +229,11 @@ function luxButton({ name, icon, rgb, tap_action, entity, nameJs, busyJs }) {
     },
     extra_styles: `@keyframes chpuls { 0%,100% { box-shadow: 0 0 10px rgba(${rgb},0.35); } 50% { box-shadow: 0 0 26px rgba(${rgb},0.95); } }`,
   };
+  if (desc) {
+    card.custom_fields = { d: desc };
+    card.styles.custom_fields = { d: [{ "justify-self": "start" }, { "font-size": "11px" }, { opacity: "0.65" }, { "text-align": "left" },
+      { "white-space": "normal" }, { "line-height": "1.25" }, { "margin-top": "2px" }] };
+  }
   if (entity) card.entity = entity;
   return card;
 }
@@ -511,8 +532,17 @@ function detailSection(e, l) {
       only(luxButton({ name: T(l, "fix_confirm"), icon: "mdi:check-decagram", rgb: "102,187,106", tap_action: press(e.nilm_confirm) }), `${src} === 'recognised'`),
       ...(e.nilm_edit_name ? [{ type: "conditional", conditions: [{ condition: "state", entity: e.nilm_edit_name, state_not: "unavailable" }],
         card: { type: "entities", show_header_toggle: false, entities: [{ entity: e.nilm_edit_name, name: T(l, "fix_new") }] } }] : []),
+      // make and model can be added to every appliance, also one that cannot be renamed (seen in its own temperature)
+      ...(e.nilm_edit_make ? [{ type: "conditional", conditions: [{ condition: "state", entity: e.nilm_edit_make, state_not: "unavailable" }],
+        card: { type: "entities", show_header_toggle: false, entities: [{ entity: e.nilm_edit_make, name: T(l, "fix_make") },
+          ...(e.nilm_edit_model ? [{ entity: e.nilm_edit_model, name: T(l, "fix_model") }] : [])] } }] : []),
+      ...(e.nilm_edit_type ? [{ type: "conditional", conditions: [{ condition: "state", entity: e.nilm_edit_type, state_not: "unavailable" }],
+        card: { type: "entities", show_header_toggle: false, entities: [{ entity: e.nilm_edit_type, name: T(l, "fix_type") }] } }] : []),
+      ...(e.nilm_edit_type && e.nilm_edit_type_custom ? [{ type: "conditional", conditions: [{ condition: "state", entity: e.nilm_edit_type, state: "other" }],
+        card: { type: "entities", show_header_toggle: false, entities: [{ entity: e.nilm_edit_type_custom, name: T(l, "fix_type_custom") }] } }] : []),
+      ...(e.nilm_edit_make ? [full({ type: "markdown", text_only: true, content: `<font color="gray">${T(l, "fix_hint")}</font>` })] : []),
       { type: "grid", columns: 2, square: false, cards: [
-        only(luxButton({ name: T(l, "fix_rename"), icon: "mdi:rename", rgb: "77,182,172", tap_action: press(e.nilm_rename) }), `(${mine} || ${src} === 'measured')`),
+        only(luxButton({ name: T(l, "fix_rename"), icon: "mdi:rename", rgb: "77,182,172", tap_action: press(e.nilm_rename) }), `(${mine} || ${src} === 'measured' || ${src} === 'derived')`),
         only(luxButton({ name: T(l, "fix_remove"), icon: "mdi:delete-outline", rgb: "239,83,80", tap_action: press(e.nilm_forget, T(l, "fix_remove_q")) }), `${src} === 'named'`),
         only(luxButton({ name: T(l, "fix_wrong"), icon: "mdi:close-octagon-outline", rgb: "239,83,80", tap_action: press(e.nilm_forget, T(l, "fix_wrong_q")) }), `${src} === 'recognised'`)] }] } });
   }
@@ -585,7 +615,12 @@ function luxAppliancesView(m, e, l, hass, sankey) {
     if (choices.length) naming.push({ type: "conditional", conditions: [ask],
       card: { type: "grid", columns: 1, square: false, cards: choices } });
     naming.push({ type: "conditional", conditions: [ask], card: { type: "entities", show_header_toggle: false,
-      entities: [{ entity: e.nilm_name, name: T(l, "q_other") }] } });
+      entities: [{ entity: e.nilm_name, name: T(l, "q_other") },
+        ...(e.nilm_make ? [{ entity: e.nilm_make, name: T(l, "fix_make") + " (" + T(l, "optional") + ")" }] : []),
+        ...(e.nilm_model ? [{ entity: e.nilm_model, name: T(l, "fix_model") + " (" + T(l, "optional") + ")" }] : []),
+        ...(e.nilm_type ? [{ entity: e.nilm_type, name: T(l, "fix_type") + " (" + T(l, "optional") + ")" }] : []),
+        ...(e.nilm_type && e.nilm_type_custom ? [{ type: "conditional", conditions: [{ entity: e.nilm_type, state: "other" }, { entity: e.nilm_name, state_not: "" }],
+          row: { entity: e.nilm_type_custom, name: T(l, "fix_type_custom") } }] : [])] } });
     naming.push({ type: "conditional", conditions: [ask, { condition: "state", entity: e.nilm_name, state_not: "" }],
       card: luxButton({ name: T(l, "q_save"), icon: "mdi:content-save", rgb: "77,182,172", tap_action: press(e.nilm_label) }) });
     naming.push({ type: "conditional", conditions: [ask], card: { type: "grid", columns: 2, square: false, cards: [
@@ -626,7 +661,11 @@ function appliancesView(m, e, l, lux, hass, sankey) {
       naming.push({ type: "entities", show_header_toggle: false, entities: [
         { entity: e.nilm_pick, name: T(l, "pick") },
         { entity: e.nilm_name, name: T(l, "name") },
-        { entity: e.nilm_category, name: T(l, "category") }] });
+        { entity: e.nilm_category, name: T(l, "category") },
+        ...(e.nilm_type ? [{ entity: e.nilm_type, name: T(l, "fix_type") + " (" + T(l, "optional") + ")" }] : []),
+        ...(e.nilm_type_custom ? [{ entity: e.nilm_type_custom, name: T(l, "fix_type_custom") }] : []),
+        ...(e.nilm_make ? [{ entity: e.nilm_make, name: T(l, "fix_make") + " (" + T(l, "optional") + ")" }] : []),
+        ...(e.nilm_model ? [{ entity: e.nilm_model, name: T(l, "fix_model") + " (" + T(l, "optional") + ")" }] : [])] });
       const press = (id) => ({ action: "perform-action", perform_action: "button.press", target: { entity_id: id } });
       naming.push(grid2(lux ? [
         luxButton({ name: T(l, "do_name"), icon: "mdi:tag-check", rgb: "77,182,172", tap_action: press(e.nilm_label) }),
@@ -790,9 +829,35 @@ function learningView(m, e, l, lux) {
     sections: [{ type: "grid", cards: left }, { type: "grid", cards: right }] };
 }
 
+// The Settings view (docs/UI_STANDARD.md): always the last tab, also without the Learning tab. Features is for the
+// switches of the integration (none yet); More has the links.
+function settingsView(m, e, l, lux) {
+  const open = (path) => ({ action: "navigate", navigation_path: path });
+  const integration = `/config/integrations/integration/${DOMAIN}`;
+  const link = (key, icon, rgb, path) => (lux ? luxButton({ name: T(l, key), desc: T(l, key + "_d"), icon, rgb, tap_action: open(path) })
+    : { type: "button", name: T(l, key), icon, tap_action: open(path) });
+  const cards = [
+    heading(T(l, "set_more"), "mdi:cog-outline"),
+    link("set_configure", "mdi:cog", "255,202,40", integration),
+    ...(m.report ? [link("set_report", "mdi:email-fast-outline", "129,199,132", integration)] : []),
+    link("set_repairs", "mdi:wrench-outline", "239,154,154", "/config/repairs"),
+    full({ type: "markdown", text_only: true, content: `<font color="gray">${T(l, "set_note")}</font>` }),
+    DISCLAIMER(l)];
+  return { title: T(l, "settings"), path: "settings", type: "sections", max_columns: 2,
+    sections: [{ type: "grid", cards }] };
+}
+
+// Tab labels (the Cozify rule, same as the other Cozify dashboards): the name of the tab as text; with six tabs
+// or more they do not fit a phone, so then every tab gets an icon instead (the name stays as its label).
+const TAB_ICONS = { appliances: "mdi:home-lightning-bolt", learning: "mdi:brain", settings: "mdi:tune-variant" };
+function tabIcons(views) {
+  if (views.length < 6) return;
+  views.forEach((v) => { v.icon = TAB_ICONS[v.path] || "mdi:view-dashboard"; });
+}
+
 class CozifyEnergyDashboardStrategy extends HTMLElement {
   static async generate(config, hass) {
-    const l = lang(hass, config.language);
+    const l = lang(hass);
     let meters = [];
     try {
       meters = (await hass.callWS({ type: WS })).meters || [];
@@ -810,6 +875,8 @@ class CozifyEnergyDashboardStrategy extends HTMLElement {
       const e = m.entities || {};
       const views = [appliancesView(m, e, l, lux, hass, lux && hasSankey)];
       if (config.advanced) views.push(learningView(m, e, l, lux));
+      views.push(settingsView(m, e, l, lux));                // always last
+      tabIcons(views);
       if (!m.setup && views[0].sections) {
         // The setup guide has not been run: one button at the very top, gone once it has.
         views[0].sections.unshift({ type: "grid", column_span: 2, cards: [Object.assign(
@@ -833,7 +900,7 @@ class CozifyEnergyDashboardStrategy extends HTMLElement {
     const views = [];
     meters.forEach((m, i) => {
       const prefix = slug(m.title, i), own = build(m);
-      const links = own.slice(1).map((v) => ({ title: v.title, path: `${prefix}-${v.path}`, icon: v.path === "learning" ? "mdi:brain" : "mdi:home-lightning-bolt" }));
+      const links = own.slice(1).map((v) => ({ title: v.title, path: `${prefix}-${v.path}`, icon: v.path === "learning" ? "mdi:brain" : v.path === "settings" ? "mdi:cog-outline" : "mdi:home-lightning-bolt" }));
       own.forEach((v, k) => {
         v.path = k === 0 ? prefix : `${prefix}-${v.path}`;
         if (k === 0) { v.title = m.title; v.icon = undefined; } else { v.subview = true; v.title = `${m.title}: ${v.title}`; v.back_path = `/${window.location.pathname.split("/")[1]}/${prefix}`; }
@@ -870,14 +937,12 @@ class CozifyEnergyStrategyEditor extends HTMLElement {
       });
       this.appendChild(this._form);
     }
-    const l = lang(this._hass, this._config.language);
+    const l = lang(this._hass);
     this._form.hass = this._hass;
     this._form.data = { advanced: false, luxury: true, ...this._config };
     this._form.schema = [
       { name: "advanced", selector: { boolean: {} } },
       { name: "luxury", selector: { boolean: {} } },
-      { name: "language", selector: { select: { mode: "dropdown", options: [
-        { value: "sv", label: "Svenska" }, { value: "fi", label: "Suomi" }, { value: "en", label: "English" }] } } },
       { name: "entry_id", selector: { text: {} } },
     ];
     this._form.computeLabel = (s) => T(l, `opt_${s.name}`);

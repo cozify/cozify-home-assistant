@@ -57,7 +57,14 @@ not found on the network can be used through the Cozify cloud instead (remote us
 switches to the local connection by itself as soon as it is found. Meters behind the hub show their power, energy and per-phase readings.
 
 A Cozify HAN that the hub also reads is one device: when it is set up as a Cozify HAN too, the hub leaves the readings
-to it. **[More about Cozify HUB →](docs/HUB.md)**
+to it. A ready-made dashboard shows the rooms, scenes, sensors and rules of the hub.
+
+Setting it up asks for the **E-mail address** of your Cozify account and the sign-in code mailed to it, then the
+**HUB** to use (and, only when the hub is not found on the network, **The HUB's IP address (e.g. 192.0.2.75)**). The
+options (**Configure**) are **Hub address (IP address or host name)**, **Read-only (never write to the hub)**,
+**Entity names** (English or the language of Home Assistant) and **Reverse curtain and blind positions** (shown when
+the hub has curtains). **Report a problem** asks **What is it about?**, **When did it happen?** and **What happened?**.
+**[More about Cozify HUB →](docs/HUB.md)**
 
 ### Appliance learning
 
@@ -69,7 +76,15 @@ meters are group circuits subtracted from it, or the whole connection again. Eac
 entity, and today's consumption is split per appliance, with cost.
 
 Plugs, chargers, switches and temperatures around the house help it name what it sees, and it can learn from the
-history Home Assistant has already recorded. Everything happens locally, inside Home Assistant.
+history Home Assistant has already recorded. Everything happens locally, inside Home Assistant, with one optional
+exception that is off by default: if you pick an AI Task of your own under *Configure → Devices that help*, the words
+you write about an appliance (its name, brand and model, and your description) are sent to it, once, when you save
+the description. No readings, room names or addresses are sent. With a cloud AI service those words leave your home.
+The other optional exception is also off by default: **Use the shared appliance library (optional)** reads a file of
+appliance signatures from the Cozify repository on GitHub, about once a day, once Cozify has published one. Nothing
+about your home is sent, the file is only downloaded. Contributing is your own decision: the action
+`cozify.export_signatures` makes a file of appliance types, brands, models and rounded numbers (never your names, rooms or
+addresses) that you can read and attach to a pull request; nothing is sent from Home Assistant.
 **[More about appliance learning →](docs/APPLIANCE_LEARNING.md)**
 
 ## Requirements
@@ -137,18 +152,18 @@ the devices or in your Cozify account. Appliance learning keeps its database in 
 
 ## Options and dashboards
 
-**Settings → Devices & services → Cozify → Configure** on an entry opens its options; on a Cozify HUB they are the
-appliance learning of its meters. The ready-made dashboards are under **Settings → Dashboards → Add dashboard**:
-*Cozify HAN* for the meter and *Cozify Energy* for appliance learning, one tab per learning meter. The options and
-the dashboards' settings are on the [Cozify HAN](docs/HAN.md#options), [Cozify HUB](docs/HUB.md#options) and
-[appliance learning](docs/APPLIANCE_LEARNING.md#options) pages.
+**Settings → Devices & services → Cozify → Configure** on an entry opens its options; on a Cozify HUB they are its
+settings and the appliance learning of its meters. The ready-made dashboards are under **Settings → Dashboards → Add
+dashboard**: *Cozify HAN* for the meter, *Cozify HUB* for a hub and *Cozify Energy* for appliance learning, one tab per
+learning meter. The options and the dashboards' settings are on the [Cozify HAN](docs/HAN.md#options),
+[Cozify HUB](docs/HUB.md#options) and [appliance learning](docs/APPLIANCE_LEARNING.md#options) pages.
 
 ## Troubleshooting
 
 Each product's own problems are on its page: [Cozify HAN](docs/HAN.md#troubleshooting), [Cozify HUB](docs/HUB.md#troubleshooting), [appliance learning](docs/APPLIANCE_LEARNING.md#troubleshooting).
 
 - **The move waits:** the old Cozify HAN or Cozify HUB entry is still in use. Disable it; the move finishes by itself.
-- **Report a problem:** *Configure → Report a problem* (on a Cozify HAN, or in a meter's appliance learning) prepares a mail to Cozify support with what the integration knows. Read the mail and the report file before you send them; appliance names can be left out on the same page.
+- **Report a problem:** *Configure → Report a problem* (on a Cozify HAN, a Cozify HUB, or in a meter's appliance learning) prepares a mail to Cozify support with what the integration knows. Read the mail and the report file before you send them; a HUB report carries the hub ID on purpose, so that support can find the hub, and nothing else that names it; appliance names can be left out on the same page.
 - Debug logging in `configuration.yaml`:
   ```yaml
   logger:
