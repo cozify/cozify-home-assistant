@@ -340,7 +340,7 @@
       },
       "describe": {
         "title": "Tell about an appliance",
-        "description": "Write freely, in your own words: what it is and how and when it is used. Everything is optional and nothing technical is needed. Example: name \"Tumble dryer\", brand and model \"Miele TWE720 WP\", description \"Usually an hour in the afternoon after the laundry.\" The integration uses what it understands to guess better, under the name you give, and keeps the rest as written.\n\nTo change a description, write the same name again. To remove one, write only its name.\n\nAlready described:\n{list}",
+        "description": "Write freely, in your own words: what it is and how and when it is used. Everything is optional and nothing technical is needed. Example: name \"Tumble dryer\", brand and model \"Miele TWE720 WP\", description \"Usually an hour in the afternoon after the laundry.\" The integration uses what it understands to guess better, under the name you give, and keeps the rest as written.\n\nTo change a description, write the same name again. To remove one, write only its name.\n\nIf you have picked an AI Task under Devices that help, the words you write here are sent to it once, when you save.\n\nAlready described:\n{list}",
         "data": {
           "appliance_name": "Name",
           "appliance_model": "Brand and model",
@@ -388,11 +388,15 @@
           "appliance_mask_entities": "Known loads to mask (e.g. EV charger status)",
           "appliance_context_entities": "Devices that give hints (switches, plugs, sensors)",
           "appliance_auto_hints": "Use devices around the house automatically (switches, plugs, chargers, heat pumps, temperatures)",
-          "appliance_exclude_entities": "Devices to leave out"
+          "appliance_exclude_entities": "Devices to leave out",
+          "ai_task_entity": "Your own AI service (optional)",
+          "appliance_shared_library": "Use the shared appliance library (optional)"
         },
         "data_description": {
           "appliance_auto_hints": "Power sensors are subtracted from the meter readings once it is clear which phases they use, and name cycles directly. Switches, heat pumps and temperature trends become hints, and name cycles automatically once they have matched the same kind of cycle often enough. Everything stays local.",
-          "appliance_exclude_entities": "For example a second whole-house meter, which would hide everything."
+          "appliance_exclude_entities": "For example a second whole-house meter, which would hide everything.",
+          "ai_task_entity": "Pick an AI Task from Home Assistant to help understand the appliances you describe. Only the words you write about an appliance (name, brand, model, text) are sent to that service, once, when you save the description; nothing else is sent. With a cloud service they leave your home. Leave empty to keep everything local.",
+          "appliance_shared_library": "When switched on, and once Cozify has published a shared library, a file of appliance signatures from other homes is read from the Cozify repository on GitHub about once a day. Nothing about your home is sent, only the file is requested. Its entries are used after the built-in library and never replace it. Off keeps everything local."
         }
       },
       "report": {
@@ -722,6 +726,58 @@
           "month": "Month",
           "year": "Year"
         }
+      },
+      "nilm_type": {
+        "name": "Event type",
+        "state": {
+          "washing_machine": "Washing machine",
+          "tumble_dryer": "Tumble dryer",
+          "dishwasher": "Dishwasher",
+          "oven": "Oven",
+          "hob": "Hob",
+          "microwave_oven": "Microwave oven",
+          "refrigerator": "Refrigerator",
+          "freezer": "Freezer",
+          "coffee_machine": "Coffee machine",
+          "kettle": "Kettle",
+          "toaster": "Toaster",
+          "sauna_heater": "Sauna heater",
+          "ev_charger": "EV charger",
+          "air_heat_pump": "Air heat pump",
+          "water_heater": "Water heater",
+          "floor_heating": "Floor heating",
+          "electric_heater": "Electric heater",
+          "tv": "TV",
+          "computer": "Computer",
+          "vacuum_cleaner": "Vacuum cleaner",
+          "other": "Other (type it below)"
+        }
+      },
+      "nilm_edit_type": {
+        "name": "Appliance type",
+        "state": {
+          "washing_machine": "Washing machine",
+          "tumble_dryer": "Tumble dryer",
+          "dishwasher": "Dishwasher",
+          "oven": "Oven",
+          "hob": "Hob",
+          "microwave_oven": "Microwave oven",
+          "refrigerator": "Refrigerator",
+          "freezer": "Freezer",
+          "coffee_machine": "Coffee machine",
+          "kettle": "Kettle",
+          "toaster": "Toaster",
+          "sauna_heater": "Sauna heater",
+          "ev_charger": "EV charger",
+          "air_heat_pump": "Air heat pump",
+          "water_heater": "Water heater",
+          "floor_heating": "Floor heating",
+          "electric_heater": "Electric heater",
+          "tv": "TV",
+          "computer": "Computer",
+          "vacuum_cleaner": "Vacuum cleaner",
+          "other": "Other (type it below)"
+        }
       }
     },
     "text": {
@@ -730,6 +786,24 @@
       },
       "nilm_edit_name": {
         "name": "New appliance name"
+      },
+      "nilm_make": {
+        "name": "Event make"
+      },
+      "nilm_model": {
+        "name": "Event model"
+      },
+      "nilm_type_custom": {
+        "name": "Event other type"
+      },
+      "nilm_edit_make": {
+        "name": "Appliance make"
+      },
+      "nilm_edit_model": {
+        "name": "Appliance model"
+      },
+      "nilm_edit_type_custom": {
+        "name": "Appliance other type"
       }
     },
     "button": {
@@ -984,6 +1058,12 @@
     },
     "no_rule_source": {
       "message": "Give the rule source code, or the path of a .py file."
+    },
+    "name_taken": {
+      "message": "That name is already used by another appliance."
+    },
+    "nothing_to_contribute": {
+      "message": "Nothing to contribute yet: no appliance has been named at least five times, with a type that can be shared."
     },
     "hub_key_expired": {
       "message": "The hub key has expired and the Cozify cloud did not renew it yet."

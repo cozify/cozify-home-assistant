@@ -340,7 +340,7 @@
       },
       "describe": {
         "title": "Kerro laitteesta",
-        "description": "Kirjoita vapaasti omin sanoin: mikä se on sekä miten ja milloin sitä käytetään. Kaikki on valinnaista eikä mitään teknistä tarvita. Esimerkki: nimi \"Kuivausrumpu\", merkki ja malli \"Miele TWE720 WP\", kuvaus \"Käy yleensä tunnin iltapäivällä pyykin jälkeen.\" Integraatio käyttää ymmärtämäänsä arvatakseen paremmin antamallasi nimellä ja säilyttää loput sellaisenaan.\n\nMuuttaaksesi kuvausta kirjoita sama nimi uudelleen. Poistaaksesi kirjoita vain nimi.\n\nJo kuvatut:\n{list}",
+        "description": "Kirjoita vapaasti omin sanoin: mikä se on sekä miten ja milloin sitä käytetään. Kaikki on valinnaista eikä mitään teknistä tarvita. Esimerkki: nimi \"Kuivausrumpu\", merkki ja malli \"Miele TWE720 WP\", kuvaus \"Käy yleensä tunnin iltapäivällä pyykin jälkeen.\" Integraatio käyttää ymmärtämäänsä arvatakseen paremmin antamallasi nimellä ja säilyttää loput sellaisenaan.\n\nMuuttaaksesi kuvausta kirjoita sama nimi uudelleen. Poistaaksesi kirjoita vain nimi.\n\nJos olet valinnut AI Taskin kohdassa Avustavat laitteet, tähän kirjoittamasi sanat lähetetään sille kerran, kun tallennat.\n\nJo kuvatut:\n{list}",
         "data": {
           "appliance_name": "Nimi",
           "appliance_model": "Merkki ja malli",
@@ -388,11 +388,15 @@
           "appliance_mask_entities": "Peitettävät tunnetut kuormat (esim. latauslaitteen tila)",
           "appliance_context_entities": "Vihjeitä antavat laitteet (kytkimet, pistorasiat, anturit)",
           "appliance_auto_hints": "Käytä talon laitteita automaattisesti (kytkimet, pistorasiat, latauslaitteet, lämpöpumput, lämpötilat)",
-          "appliance_exclude_entities": "Pois jätettävät laitteet"
+          "appliance_exclude_entities": "Pois jätettävät laitteet",
+          "ai_task_entity": "Oma tekoälypalvelusi (valinnainen)",
+          "appliance_shared_library": "Käytä jaettua laitekirjastoa (valinnainen)"
         },
         "data_description": {
           "appliance_auto_hints": "Tehoanturit vähennetään mittarin lukemista, kun niiden vaiheet ovat selvillä, ja ne nimeävät tapahtumat suoraan. Kytkimet, lämpöpumput ja lämpötilan muutokset toimivat vihjeinä ja nimeävät tapahtumat itse, kun ne ovat osuneet samanlaiseen tapahtumaan tarpeeksi usein. Kaikki pysyy paikallisena.",
-          "appliance_exclude_entities": "Esimerkiksi toinen koko talon mittari, joka peittäisi kaiken."
+          "appliance_exclude_entities": "Esimerkiksi toinen koko talon mittari, joka peittäisi kaiken.",
+          "ai_task_entity": "Valitse Home Assistantin AI Task, joka auttaa ymmärtämään kuvaamasi laitteet. Palvelulle lähtee vain laitteesta kirjoittamasi teksti (nimi, merkki, malli, teksti), kerran, kun tallennat kuvauksen, ei muuta. Pilvipalvelun kanssa ne lähtevät kodistasi. Jätä tyhjäksi, niin kaikki pysyy paikallisena.",
+          "appliance_shared_library": "Kun tämä on päällä ja Cozify on julkaissut jaetun kirjaston, muiden kotien laitteiden tunnisteiden tiedosto luetaan Cozifyn GitHub-arkistosta noin kerran vuorokaudessa. Kotisi tietoja ei lähetetä, vain tiedosto haetaan. Tietoja käytetään sisäänrakennetun kirjaston jälkeen eikä ne koskaan korvaa sitä. Pois päältä kaikki pysyy paikallisena."
         }
       },
       "report": {
@@ -722,6 +726,58 @@
           "month": "Kuukausi",
           "year": "Vuosi"
         }
+      },
+      "nilm_type": {
+        "name": "Tapahtuman tyyppi",
+        "state": {
+          "washing_machine": "Pesukone",
+          "tumble_dryer": "Kuivausrumpu",
+          "dishwasher": "Astianpesukone",
+          "oven": "Uuni",
+          "hob": "Keittotaso",
+          "microwave_oven": "Mikroaaltouuni",
+          "refrigerator": "Jääkaappi",
+          "freezer": "Pakastin",
+          "coffee_machine": "Kahvinkeitin",
+          "kettle": "Vedenkeitin",
+          "toaster": "Leivänpaahdin",
+          "sauna_heater": "Kiuas",
+          "ev_charger": "Sähköauton latauspiste",
+          "air_heat_pump": "Ilmalämpöpumppu",
+          "water_heater": "Lämminvesivaraaja",
+          "floor_heating": "Lattialämmitys",
+          "electric_heater": "Sähköpatteri",
+          "tv": "TV",
+          "computer": "Tietokone",
+          "vacuum_cleaner": "Imuri",
+          "other": "Muu (kirjoita alle)"
+        }
+      },
+      "nilm_edit_type": {
+        "name": "Laitteen tyyppi",
+        "state": {
+          "washing_machine": "Pesukone",
+          "tumble_dryer": "Kuivausrumpu",
+          "dishwasher": "Astianpesukone",
+          "oven": "Uuni",
+          "hob": "Keittotaso",
+          "microwave_oven": "Mikroaaltouuni",
+          "refrigerator": "Jääkaappi",
+          "freezer": "Pakastin",
+          "coffee_machine": "Kahvinkeitin",
+          "kettle": "Vedenkeitin",
+          "toaster": "Leivänpaahdin",
+          "sauna_heater": "Kiuas",
+          "ev_charger": "Sähköauton latauspiste",
+          "air_heat_pump": "Ilmalämpöpumppu",
+          "water_heater": "Lämminvesivaraaja",
+          "floor_heating": "Lattialämmitys",
+          "electric_heater": "Sähköpatteri",
+          "tv": "TV",
+          "computer": "Tietokone",
+          "vacuum_cleaner": "Imuri",
+          "other": "Muu (kirjoita alle)"
+        }
       }
     },
     "text": {
@@ -730,6 +786,24 @@
       },
       "nilm_edit_name": {
         "name": "Laitteen uusi nimi"
+      },
+      "nilm_make": {
+        "name": "Tapahtuman merkki"
+      },
+      "nilm_model": {
+        "name": "Tapahtuman malli"
+      },
+      "nilm_type_custom": {
+        "name": "Tapahtuman muu tyyppi"
+      },
+      "nilm_edit_make": {
+        "name": "Laitteen merkki"
+      },
+      "nilm_edit_model": {
+        "name": "Laitteen malli"
+      },
+      "nilm_edit_type_custom": {
+        "name": "Laitteen muu tyyppi"
       }
     },
     "button": {
@@ -984,6 +1058,12 @@
     },
     "no_rule_source": {
       "message": "Anna säännön lähdekoodi tai .py-tiedoston polku."
+    },
+    "name_taken": {
+      "message": "Nimi on jo toisen laitteen käytössä."
+    },
+    "nothing_to_contribute": {
+      "message": "Ei vielä mitään jaettavaa: yhtäkään laitetta ei ole nimetty vähintään viisi kertaa jaettavalla tyypillä."
     },
     "hub_key_expired": {
       "message": "Keskuksen avain on vanhentunut, eikä Cozify-pilvi ole vielä uusinut sitä."

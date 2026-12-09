@@ -448,12 +448,48 @@
    "platform": "select",
    "unit": null
   },
+  "nilm_edit_make": {
+   "device_class": null,
+   "entity_category": null,
+   "entity_id": "text.cozify_han_appliance_make",
+   "friendly_name": "Cozify HAN SN-TEST Appliance make",
+   "original_name": "Appliance make",
+   "platform": "text",
+   "unit": null
+  },
+  "nilm_edit_model": {
+   "device_class": null,
+   "entity_category": null,
+   "entity_id": "text.cozify_han_appliance_model",
+   "friendly_name": "Cozify HAN SN-TEST Appliance model",
+   "original_name": "Appliance model",
+   "platform": "text",
+   "unit": null
+  },
   "nilm_edit_name": {
    "device_class": null,
    "entity_category": null,
    "entity_id": "text.cozify_han_new_appliance_name",
    "friendly_name": "Cozify HAN SN-TEST New appliance name",
    "original_name": "New appliance name",
+   "platform": "text",
+   "unit": null
+  },
+  "nilm_edit_type": {
+   "device_class": null,
+   "entity_category": null,
+   "entity_id": "select.cozify_han_appliance_type",
+   "friendly_name": "Cozify HAN SN-TEST Appliance type",
+   "original_name": "Appliance type",
+   "platform": "select",
+   "unit": null
+  },
+  "nilm_edit_type_custom": {
+   "device_class": null,
+   "entity_category": null,
+   "entity_id": "text.cozify_han_appliance_other_type",
+   "friendly_name": "Cozify HAN SN-TEST Appliance other type",
+   "original_name": "Appliance other type",
    "platform": "text",
    "unit": null
   },
@@ -500,6 +536,24 @@
    "friendly_name": "Cozify HAN SN-TEST Appliance learning",
    "original_name": "Appliance learning",
    "platform": "switch",
+   "unit": null
+  },
+  "nilm_make": {
+   "device_class": null,
+   "entity_category": null,
+   "entity_id": "text.cozify_han_event_make",
+   "friendly_name": "Cozify HAN SN-TEST Event make",
+   "original_name": "Event make",
+   "platform": "text",
+   "unit": null
+  },
+  "nilm_model": {
+   "device_class": null,
+   "entity_category": null,
+   "entity_id": "text.cozify_han_event_model",
+   "friendly_name": "Cozify HAN SN-TEST Event model",
+   "original_name": "Event model",
+   "platform": "text",
    "unit": null
   },
   "nilm_name": {
@@ -564,6 +618,24 @@
    "original_name": "Consumption today",
    "platform": "sensor",
    "unit": "kWh"
+  },
+  "nilm_type": {
+   "device_class": null,
+   "entity_category": null,
+   "entity_id": "select.cozify_han_event_type",
+   "friendly_name": "Cozify HAN SN-TEST Event type",
+   "original_name": "Event type",
+   "platform": "select",
+   "unit": null
+  },
+  "nilm_type_custom": {
+   "device_class": null,
+   "entity_category": null,
+   "entity_id": "text.cozify_han_event_other_type",
+   "friendly_name": "Cozify HAN SN-TEST Event other type",
+   "original_name": "Event other type",
+   "platform": "text",
+   "unit": null
   },
   "nilm_unknown": {
    "device_class": null,

@@ -13,8 +13,10 @@ from homeassistant import config_entries
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import selector
 
+from .ai import AI_ENTITY, async_understand
 from .const import ENERGY, ENTITY_NAMES, EXPORT, KIND, KIND_ENERGY, NAME, NAMES_ENGLISH, NAMES_LANGUAGE, POWER, PRICE
 from .const import REACTIVE, SOURCE, SOURCE_ENTITIES, TOTAL_POWER
+from .library_sync import SHARED_LIBRARY
 from .source import ENERGY_UNITS, POWER_UNITS
 
 PHASES = ("l1", "l2", "l3")
@@ -328,7 +330,12 @@ class LearningOptions:
             if name:
                 saved = [d for d in saved if (d.get("name") or "").strip().lower() != name.lower()]
                 if text or model:           # nothing but the name removes the appliance
-                    saved.append({"name": name, "model": model, "text": text})
+                    item = {"name": name, "model": model, "text": text}
+                    # the words go to the user's own AI Task only when one is picked under Devices that help
+                    got = await async_understand(self.hass, self._lopts().get(AI_ENTITY), name, model, text)
+                    if got:
+                        item["ai"] = got        # what the AI Task made of the words (checked)
+                    saved.append(item)
             return self._save({DESCRIBED: saved})
         listed = "\n".join(
             f"- **{d['name']}**" + (f" ({d['model']})" if d.get("model") else "") + (f": {d['text']}" if d.get("text") else "")
@@ -366,7 +373,7 @@ class LearningOptions:
     async def async_step_learning(self, user_input=None):
         """Which devices around the house help the learning, and which are left out."""
         if user_input is not None:
-            return self._save(user_input)
+            return self._save({AI_ENTITY: "", **user_input})        # a cleared AI Task field is off
         opts = self._lopts()
         many = selector.EntitySelector(selector.EntitySelectorConfig(multiple=True))
         return self.async_show_form(step_id="learning", data_schema=vol.Schema({
@@ -374,6 +381,9 @@ class LearningOptions:
             vol.Optional("appliance_context_entities", default=opts.get("appliance_context_entities", [])): many,
             vol.Optional("appliance_auto_hints", default=opts.get("appliance_auto_hints", True)): bool,
             vol.Optional("appliance_exclude_entities", default=opts.get("appliance_exclude_entities", [])): many,
+            vol.Optional(SHARED_LIBRARY, default=opts.get(SHARED_LIBRARY, False)): bool,
+            vol.Optional(AI_ENTITY, description={"suggested_value": opts.get(AI_ENTITY) or None}):
+                selector.EntitySelector(selector.EntitySelectorConfig(domain="ai_task")),
         }))
 
 

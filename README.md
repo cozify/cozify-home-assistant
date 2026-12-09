@@ -76,7 +76,15 @@ meters are group circuits subtracted from it, or the whole connection again. Eac
 entity, and today's consumption is split per appliance, with cost.
 
 Plugs, chargers, switches and temperatures around the house help it name what it sees, and it can learn from the
-history Home Assistant has already recorded. Everything happens locally, inside Home Assistant.
+history Home Assistant has already recorded. Everything happens locally, inside Home Assistant, with one optional
+exception that is off by default: if you pick an AI Task of your own under *Configure → Devices that help*, the words
+you write about an appliance (its name, brand and model, and your description) are sent to it, once, when you save
+the description. No readings, room names or addresses are sent. With a cloud AI service those words leave your home.
+The other optional exception is also off by default: **Use the shared appliance library (optional)** reads a file of
+appliance signatures from the Cozify repository on GitHub, about once a day, once Cozify has published one. Nothing
+about your home is sent, the file is only downloaded. Contributing is your own decision: the action
+`cozify.export_signatures` makes a file of appliance types, brands, models and rounded numbers (never your names, rooms or
+addresses) that you can read and attach to a pull request; nothing is sent from Home Assistant.
 **[More about appliance learning →](docs/APPLIANCE_LEARNING.md)**
 
 ## Requirements

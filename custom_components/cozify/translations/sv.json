@@ -340,7 +340,7 @@
       },
       "describe": {
         "title": "Berätta om en apparat",
-        "description": "Skriv fritt, med egna ord: vad det är och hur och när den används. Allt är frivilligt och inget tekniskt behövs. Exempel: namn \"Torktumlare\", märke och modell \"Miele TWE720 WP\", beskrivning \"Går oftast en timme på eftermiddagen efter tvätten.\" Integrationen använder det den förstår för att gissa bättre, under det namn du ger, och sparar resten som det står.\n\nVill du ändra en beskrivning skriver du samma namn igen. Vill du ta bort en skriver du bara namnet.\n\nRedan beskrivna:\n{list}",
+        "description": "Skriv fritt, med egna ord: vad det är och hur och när den används. Allt är frivilligt och inget tekniskt behövs. Exempel: namn \"Torktumlare\", märke och modell \"Miele TWE720 WP\", beskrivning \"Går oftast en timme på eftermiddagen efter tvätten.\" Integrationen använder det den förstår för att gissa bättre, under det namn du ger, och sparar resten som det står.\n\nVill du ändra en beskrivning skriver du samma namn igen. Vill du ta bort en skriver du bara namnet.\n\nOm du har valt en AI Task under Enheter som hjälper skickas orden du skriver här till den en gång när du sparar.\n\nRedan beskrivna:\n{list}",
         "data": {
           "appliance_name": "Namn",
           "appliance_model": "Märke och modell",
@@ -388,11 +388,15 @@
           "appliance_mask_entities": "Kända laster att maska (t.ex. laddarens status)",
           "appliance_context_entities": "Enheter som ger ledtrådar (brytare, uttag, sensorer)",
           "appliance_auto_hints": "Använd husets enheter automatiskt (brytare, uttag, laddare, värmepumpar, temperaturer)",
-          "appliance_exclude_entities": "Enheter att utesluta"
+          "appliance_exclude_entities": "Enheter att utesluta",
+          "ai_task_entity": "Din egen AI-tjänst (valfritt)",
+          "appliance_shared_library": "Använd det delade apparatbiblioteket (valfritt)"
         },
         "data_description": {
           "appliance_auto_hints": "Effektsensorer dras av från mätarens värden när det är klart vilka faser de använder, och namnger cykler direkt. Brytare, värmepumpar och temperaturtrender blir ledtrådar och namnger cykler själva när de har sammanfallit med samma slags cykel tillräckligt ofta. Allt stannar lokalt.",
-          "appliance_exclude_entities": "Till exempel en andra mätare för hela huset, som annars skulle dölja allt."
+          "appliance_exclude_entities": "Till exempel en andra mätare för hela huset, som annars skulle dölja allt.",
+          "ai_task_entity": "Välj en AI Task från Home Assistant som hjälper till att förstå apparaterna du beskriver. Bara orden du skriver om en apparat (namn, märke, modell, text) skickas till tjänsten, en gång när du sparar beskrivningen, inget annat. Med en molntjänst lämnar de ditt hem. Lämna tomt för att hålla allt lokalt.",
+          "appliance_shared_library": "När det är påslaget, och så snart Cozify har publicerat ett delat bibliotek, läser integrationen en fil med apparatsignaturer från andra hem från Cozifys arkiv på GitHub ungefär en gång per dygn. Inget om ditt hem skickas, filen hämtas bara. Posterna används efter det inbyggda biblioteket och ersätter det aldrig. Av håller allt lokalt."
         }
       },
       "report": {
@@ -722,6 +726,58 @@
           "month": "Månad",
           "year": "År"
         }
+      },
+      "nilm_type": {
+        "name": "Händelsens typ",
+        "state": {
+          "washing_machine": "Tvättmaskin",
+          "tumble_dryer": "Torktumlare",
+          "dishwasher": "Diskmaskin",
+          "oven": "Ugn",
+          "hob": "Spishäll",
+          "microwave_oven": "Mikrovågsugn",
+          "refrigerator": "Kylskåp",
+          "freezer": "Frys",
+          "coffee_machine": "Kaffemaskin",
+          "kettle": "Vattenkokare",
+          "toaster": "Brödrost",
+          "sauna_heater": "Bastuaggregat",
+          "ev_charger": "Elbilsladdare",
+          "air_heat_pump": "Luftvärmepump",
+          "water_heater": "Varmvattenberedare",
+          "floor_heating": "Golvvärme",
+          "electric_heater": "Elelement",
+          "tv": "TV",
+          "computer": "Dator",
+          "vacuum_cleaner": "Dammsugare",
+          "other": "Annat (skriv nedan)"
+        }
+      },
+      "nilm_edit_type": {
+        "name": "Apparatens typ",
+        "state": {
+          "washing_machine": "Tvättmaskin",
+          "tumble_dryer": "Torktumlare",
+          "dishwasher": "Diskmaskin",
+          "oven": "Ugn",
+          "hob": "Spishäll",
+          "microwave_oven": "Mikrovågsugn",
+          "refrigerator": "Kylskåp",
+          "freezer": "Frys",
+          "coffee_machine": "Kaffemaskin",
+          "kettle": "Vattenkokare",
+          "toaster": "Brödrost",
+          "sauna_heater": "Bastuaggregat",
+          "ev_charger": "Elbilsladdare",
+          "air_heat_pump": "Luftvärmepump",
+          "water_heater": "Varmvattenberedare",
+          "floor_heating": "Golvvärme",
+          "electric_heater": "Elelement",
+          "tv": "TV",
+          "computer": "Dator",
+          "vacuum_cleaner": "Dammsugare",
+          "other": "Annat (skriv nedan)"
+        }
       }
     },
     "text": {
@@ -730,6 +786,24 @@
       },
       "nilm_edit_name": {
         "name": "Apparatens nya namn"
+      },
+      "nilm_make": {
+        "name": "Händelsens märke"
+      },
+      "nilm_model": {
+        "name": "Händelsens modell"
+      },
+      "nilm_type_custom": {
+        "name": "Händelsens andra typ"
+      },
+      "nilm_edit_make": {
+        "name": "Apparatens märke"
+      },
+      "nilm_edit_model": {
+        "name": "Apparatens modell"
+      },
+      "nilm_edit_type_custom": {
+        "name": "Apparatens andra typ"
       }
     },
     "button": {
@@ -984,6 +1058,12 @@
     },
     "no_rule_source": {
       "message": "Ange regelns källkod eller sökvägen till en .py-fil."
+    },
+    "name_taken": {
+      "message": "Namnet används redan av en annan apparat."
+    },
+    "nothing_to_contribute": {
+      "message": "Inget att bidra med än: ingen apparat har namngetts minst fem gånger med en typ som kan delas."
     },
     "hub_key_expired": {
       "message": "Hubbens nyckel har gått ut och Cozify-molnet har inte förnyat den än."

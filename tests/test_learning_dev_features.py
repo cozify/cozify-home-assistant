@@ -1,10 +1,13 @@
 """The development features on top of the meters' own appliance learning (energy/learning.py): the hub's own
-settings next to its meters' learning, the names option and the learning entities of a hub in read-only mode."""
+settings next to its meters' learning, the names option, details kept without a restart, the shared library and
+the learning entities of a hub in read-only mode."""
 from unittest.mock import patch
 
 from homeassistant.data_entry_flow import FlowResultType
 
 from custom_components.cozify.const import DOMAIN
+from custom_components.cozify.energy import learning as layer
+from custom_components.cozify.energy import library_sync
 from custom_components.cozify.hub.readonly import READ_ONLY_PLATFORMS
 
 from .common import MockConfigEntry
@@ -68,3 +71,39 @@ async def test_a_han_s_learning_has_no_names_step_of_its_own(hass, mock_han, tmp
     assert result["type"] is FlowResultType.MENU and "names" not in result["menu_options"]
     hass.config_entries.options.async_abort(result["flow_id"])
 
+
+async def test_details_of_a_han_s_appliance_are_kept_without_a_restart(hass, mock_han, tmp_path):  # noqa: F811
+    """Make, model and type typed on the dashboard go to the HAN's options; the HAN does not start again."""
+    mock_han()
+    han = await setup_han(hass, {"prefer_sse": False}, tmp_path)
+    running = han.runtime_data
+    learning = layer.get(hass, han.entry_id)
+    await learning.nilm.async_save_details("Sauna", "Harvia", "KIP 90", kind="sauna")
+    await hass.async_block_till_done()
+    assert han.runtime_data is running and layer.get(hass, han.entry_id) is learning     # not reloaded
+    item, = han.options["described"]
+    assert (item["name"], item["brand"], item["model"], item["type"]) == ("Sauna", "Harvia", "Harvia KIP 90", "sauna")
+    assert han.options["prefer_sse"] is False           # the HAN's own options are kept
+
+
+async def test_details_of_a_hub_meter_s_appliance_stay_with_that_meter(hass, hub_api, tmp_path):  # noqa: F811
+    hass.config.config_dir = str(tmp_path)
+    hub = await _hub(hass, hub_api, {"dev-3em": METER_3EM})
+    running = hub.runtime_data
+    learning = layer.get(hass, "hub_dev-3em")
+    await learning.nilm.async_save_details("Heat pump", "Nibe", "F2120", kind="heat_pump")
+    await hass.async_block_till_done()
+    assert hub.runtime_data is running                  # not reloaded
+    assert hub.options["meters"]["dev-3em"]["described"][0]["name"] == "Heat pump"
+    assert "described" not in hub.options
+
+
+async def test_the_shared_library_follows_the_meters_learning(hass, mock_han, tmp_path):  # noqa: F811
+    mock_han()
+    han = await setup_han(hass, {"prefer_sse": False, library_sync.SHARED_LIBRARY: True}, tmp_path)
+    lib = library_sync.current(hass)
+    assert lib is not None and lib.wanted()             # switched on in the HAN's learning
+    assert lib.status()["pull_on"] is True
+    assert await hass.config_entries.async_unload(han.entry_id)
+    await hass.async_block_till_done()
+    assert library_sync.current(hass) is None           # the last learning stopped: so did the pull
