@@ -42,7 +42,7 @@ class CozifyConfigFlow(HanFlow, HubFlow, EnergyFlow, config_entries.ConfigFlow, 
     """Adding a Cozify HAN, a Cozify HUB or appliance learning, or moving an entry of the old integrations."""
 
     VERSION = 1
-    MINOR_VERSION = 1
+    MINOR_VERSION = 2
 
     def __init__(self) -> None:
         self._hub_init()
@@ -60,8 +60,16 @@ class CozifyConfigFlow(HanFlow, HubFlow, EnergyFlow, config_entries.ConfigFlow, 
     @classmethod
     @callback
     def async_supports_options_flow(cls, config_entry: config_entries.ConfigEntry) -> bool:
-        """Every kind has options: a Cozify HUB those of its meters' appliance learning."""
+        """Every kind has options: a Cozify HUB its settings and those of its meters' appliance learning."""
         return config_entry.data.get(KIND) in (KIND_HAN, KIND_HUB, KIND_ENERGY)
+
+    async def async_step_dhcp(self, discovery_info):
+        """Seen on the network: a Cozify HAN has the host name cozify-han-*, everything else Cozify is a HUB."""
+        if (discovery_info.hostname or "").lower().startswith("cozify-han-") or any(
+                e.data.get(KIND) == KIND_HAN and e.data.get("host") == discovery_info.ip
+                for e in self._async_current_entries(include_ignore=False)):
+            return await HanFlow.async_step_dhcp(self, discovery_info)
+        return await self.async_step_hub_dhcp(discovery_info)
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None):
         """What to add."""

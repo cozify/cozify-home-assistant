@@ -152,6 +152,21 @@ class Learning:
         return merged(options)
 
 
+@callback
+def async_save_quietly(hass: HomeAssistant, learning, changes: dict) -> None:
+    """Change a learning's options without starting its meter's entry again (what the dashboard's fields keep,
+    such as an appliance's make, model and type): the host's update listener compares the options with the ones
+    it was loaded with, so those are changed too."""
+    host = getattr(learning, "host", learning)
+    options = learning.host_options(changes) if hasattr(learning, "host_options") else {**learning.options, **changes}
+    loaded = getattr(host, "runtime_data", None)
+    if loaded is not None:
+        # a Cozify HAN's HanData and a Cozify HUB's coordinator keep `options`, another meter's Learning
+        # `loaded_options`
+        setattr(loaded, "loaded_options" if isinstance(loaded, Learning) else "options", dict(options))
+    hass.config_entries.async_update_entry(host, options=options)
+
+
 # --- the learnings of an entry ---------------------------------------------------------------------
 
 def han_learning(entry: ConfigEntry) -> Learning:
@@ -179,14 +194,15 @@ def is_hub_meter(device: dict) -> bool:
 def hub_learnings(entry: ConfigEntry) -> list[Learning]:
     """A Cozify HUB entry's learnings: one per 3-phase meter behind it, on the meter's device. A reader that a
     Cozify HAN entry shows is that HAN's (its HAN entry learns)."""
-    from ..hub.han_link import hub_identifier
+    from ..hub.han_link import has_han_entry, hub_identifier
 
     coordinator = getattr(entry, "runtime_data", None)
     devices = ((getattr(coordinator, "data", None) or {}).get("devices") or {})
     links = getattr(coordinator, "han_links", {}) or {}
+    hass = getattr(coordinator, "hass", None)
     out = []
     for device_id, device in sorted(devices.items(), key=lambda kv: (str(kv[1].get("name") or kv[0]).lower(), kv[0])):
-        if device_id in links or not is_hub_meter(device):
+        if device_id in links or not is_hub_meter(device) or (hass is not None and has_han_entry(hass, device)):
             continue
         name = str(device.get("name") or device_id)
         data = {SOURCE: SOURCE_HUB, METER_ENTRY: entry.entry_id, METER_DEVICE: device_id}
@@ -340,6 +356,8 @@ async def async_start(hass: HomeAssistant, learning: Learning, meter: Meter | No
             await hass.async_add_executor_job(load_models)      # the catalogues are read once, outside the loop
             await hass.async_add_executor_job(describe._words)
             async_setup_report(hass)
+            from .library_sync import async_setup_library
+            await async_setup_library(hass)     # the shared appliance library, read into the learning below
             rt = await async_setup_nilm(hass, learning, data.meter)
             if rt is not None:
                 adjust = _subtract_groups(hass, learning.key) if role == ROLE_MAIN else None
@@ -361,6 +379,8 @@ async def async_start(hass: HomeAssistant, learning: Learning, meter: Meter | No
 
 async def async_stop(hass: HomeAssistant, learning: Learning) -> None:
     """Stop one learning (after the host's platforms have unloaded)."""
+    from .library_sync import release_library
+
     found = hass.data.get(DOMAIN, {}).get(_REGISTRY, {})
     if found.get(learning.key) is learning:
         found.pop(learning.key)
@@ -373,6 +393,7 @@ async def async_stop(hass: HomeAssistant, learning: Learning) -> None:
     if data.nilm is not None:
         await data.nilm.async_stop()
         data.nilm = None
+    release_library(hass, learning.key)     # the shared library's pull stops with the last learning
 
 
 async def async_start_all(hass: HomeAssistant, entry: ConfigEntry, learnings: list[Learning],

@@ -10,10 +10,18 @@ import logging
 from typing import Any
 
 import voluptuous as vol
+from homeassistant.config_entries import (
+    SOURCE_IGNORE,
+    SOURCE_REAUTH,
+    ConfigEntry,
+    ConfigEntryState,
+    ConfigFlowResult,
+)
 from homeassistant import config_entries
-from homeassistant.config_entries import SOURCE_IGNORE, SOURCE_REAUTH, ConfigFlowResult
-from homeassistant.helpers import selector
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.device_registry import format_mac
+from homeassistant.helpers.service_info.dhcp import DhcpServiceInfo
+from homeassistant.helpers import selector
 from homeassistant.helpers.selector import SelectOptionDict, SelectSelector, SelectSelectorConfig, SelectSelectorMode
 from homeassistant.helpers.service_info.zeroconf import ZeroconfServiceInfo
 
@@ -28,6 +36,7 @@ from .api import (
     CozifyHubRemoteNotAllowed,
     CozifyHubRemoteRefused,
     hub_key_claims,
+    hub_mac,
 )
 from .const import (
     API_ENVIRONMENT_PRODUCTION,
@@ -40,12 +49,18 @@ from .const import (
     CONF_HUB_ID,
     CONF_HUB_NAME,
     CONF_HUB_TOKEN,
+    CONF_ENTITY_NAMES,
     CONF_HUB_VERSION,
+    CONF_INVERT_COVERS,
+    CONF_READ_ONLY,
     CONNECTION_MODE_CLOUD,
     CONNECTION_MODE_LOCAL,
+    NAMES_ENGLISH,
+    NAMES_LANGUAGE,
     KIND,
     KIND_HUB,
 )
+from .connection import async_use_local
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -75,9 +90,12 @@ class HubFlow:
     Before a local entry is made, the hub's local ``GET /hub`` must answer with the chosen hub's id; before a remote
     one, the relay must.
 
-    Found over mDNS (``_cozify._tcp``), the hub is identified by its local ``GET /hub`` first, and steps 1–2 follow
-    with that hub and address chosen: steps 3–4 are skipped unless the address stops answering as the hub. A hub
-    set up already takes the announced address instead (discovery-update-info).
+    Found on the network, over mDNS (``_cozify._tcp``) or DHCP (a host name starting with ``Cozify`` and the
+    vendor's MAC prefix), the hub is identified by its local ``GET /hub`` first, so both paths make one discovery
+    per hub (its id is the flow's unique id), and steps 1–2 follow with that hub and address chosen: steps 3–4 are
+    skipped unless the address stops answering as the hub. A hub set up already takes the address instead
+    (discovery-update-info): mDNS by the hub id, DHCP by the MAC address a hub id carries (``hub_mac``) or by the
+    address it had; a remote entry turns local when the hub answers there.
     Re-authentication runs steps 1–2 again and replaces the keys of the existing entry.
     """
 
@@ -90,7 +108,7 @@ class HubFlow:
         self._auth_client: CozifyHubAuth | None = None
         self._hub_id: str | None = None  # the hub chosen
         self._found: dict[str, tuple[str, dict[str, Any]]] = {}  # hub id → (LAN address, its /hub answer)
-        self._discovered_host: str | None = None  # the address of a hub found over mDNS
+        self._discovered_host: str | None = None  # the address of a hub found on the network (mDNS or DHCP)
         self._remote_info: dict[str, Any] | None = None  # the chosen hub's /hub answer through the cloud relay
         self._remote_cloud: str | None = None  # the cloud whose relay gave it
         self._hub_ip_error: str | None = None  # why the address is asked for, shown with the empty form
@@ -130,7 +148,7 @@ class HubFlow:
         name = (info or {}).get("name") or hub_key_claims(self._hub_keys.get(hub_id, "")).get("hub_name")
         return str(name) if name else DEFAULT_NAME
 
-    # ── found over mDNS ──
+    # ── found on the network ──
 
     async def _async_hub_zeroconf(self, discovery_info: ZeroconfServiceInfo) -> ConfigFlowResult:
         """A hub candidate announced over mDNS: identified by its own /hub, never by the TXT record alone."""
@@ -138,6 +156,10 @@ class HubFlow:
                      if isinstance(address, IPv4Address) and not address.is_link_local), None)
         if host is None:  # the local API is reached at http://<IPv4>:8893
             return self.async_abort(reason="not_a_hub")
+        return await self._async_hub_found(host)
+
+    async def _async_hub_found(self, host: str) -> ConfigFlowResult:
+        """A hub candidate at an address (mDNS or DHCP): the hub's own /hub decides which hub it is, if any."""
         info = await CozifyHubAuth(async_get_clientsession(self.hass)).get_hub_info_local(host)
         hub_id = info.get("hubId")
         if not hub_id:
@@ -154,8 +176,44 @@ class HubFlow:
         return await self.async_step_hub()
 
     async def async_step_hub_discovery(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        """Step 1 for a hub found over mDNS: the same e-mail step, saying which hub was found."""
+        """Step 1 for a hub found on the network: the same e-mail step, saying which hub was found."""
         return await self.async_step_hub(user_input)
+
+    async def async_step_hub_dhcp(self, discovery_info: DhcpServiceInfo) -> ConfigFlowResult:
+        """A Cozify HUB showed up on the network (DHCP). A hub that is set up follows its new address (a remote one
+        turns local when it answers there as itself); a new one goes the way of a hub found over mDNS."""
+        mac = format_mac(discovery_info.macaddress).replace(":", "")
+        ip = discovery_info.ip
+        for entry in self._async_current_entries(include_ignore=True):
+            if entry.source == SOURCE_IGNORE:
+                if hub_mac(entry.unique_id) == mac:
+                    return self.async_abort(reason="already_configured")  # the user chose not to set this hub up
+                continue
+            if entry.data.get(KIND) != KIND_HUB:
+                continue
+            hub_id = entry.data.get(CONF_HUB_ID) or entry.unique_id
+            current = entry.data.get(CONF_HUB_HOST)
+            if hub_mac(hub_id) == mac or current == ip:
+                if entry.data.get(CONF_CONNECTION_MODE, CONNECTION_MODE_LOCAL) == CONNECTION_MODE_LOCAL:
+                    if current != ip:
+                        self.hass.config_entries.async_update_entry(entry, data={**entry.data, CONF_HUB_HOST: ip})
+                        self._reload_if_running(entry)
+                else:
+                    info = await CozifyHubAuth(async_get_clientsession(self.hass)).get_hub_info_local(ip)
+                    if hub_id and info.get("hubId") == hub_id:
+                        async_use_local(self.hass, entry, ip, info)  # local first (connection.py)
+                        self._reload_if_running(entry)
+                return self.async_abort(reason="already_configured")
+        hostname = (discovery_info.hostname or "").strip()
+        if not hostname.lower().startswith("cozify"):
+            return self.async_abort(reason="not_a_hub")
+        return await self._async_hub_found(ip)
+
+    def _reload_if_running(self, entry: ConfigEntry) -> None:
+        """A changed address or connection is used at once, as discovery-update-info does for the mDNS path."""
+        if entry.state in (ConfigEntryState.LOADED, ConfigEntryState.SETUP_RETRY):
+            self.hass.config_entries.async_schedule_reload(entry.entry_id)
+
 
     # ── 1–2: signing in ──
 
@@ -309,7 +367,7 @@ class HubFlow:
 
     async def _after_sign_in(self) -> ConfigFlowResult:
         if self._discovered_host is not None and self._hub_id is not None:
-            # found over mDNS: only that hub, if it is on the account; its address is checked again before the entry
+            # found on the network: only that hub, if it is on the account; its address is checked again before the entry
             if not await self._has_key_for(self._hub_id):
                 return self.async_abort(reason=self._not_on_account())
             return await self._use_chosen()
@@ -342,7 +400,7 @@ class HubFlow:
                 return result
         if self._discovered_host is None:
             return await self._offer_remote()
-        return await self.async_step_hub_ip()  # found over mDNS: the hub is on this network, so stay local
+        return await self.async_step_hub_ip()  # found on the network: the hub is on this network, so stay local
 
     async def _offer_remote(self) -> ConfigFlowResult:
         """The chosen hub was not found on this network: offer the cloud relay if it reaches the hub, else ask for
@@ -517,9 +575,23 @@ class HubFlow:
 
 
 class HubOptionsFlow(LearningOptions, config_entries.OptionsFlow):
-    """A Cozify HUB's options: the appliance learning of each 3-phase meter behind it."""
+    """The options of a Cozify HUB: its address, read-only mode, how entities are named and the direction of
+    curtains; the appliance learning of each 3-phase meter behind it (LearningOptions). An entry that never had
+    options behaves as the defaults here say."""
 
-    async def async_step_init(self, user_input=None):
+    async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """Choose what to do: change the settings, the appliance learning of a meter, or report a problem."""
+        from ..energy.learning import hub_learnings
+        from .report import PROBLEM_REPORT
+
+        menu = ["hub_settings", *(["learning_menu"] if hub_learnings(self.config_entry) else []),
+                *(["hub_report"] if PROBLEM_REPORT else [])]
+        if menu == ["hub_settings"]:
+            return await self.async_step_hub_settings(user_input)
+        return self.async_show_menu(step_id="init", menu_options=menu)
+
+    async def async_step_learning_menu(self, user_input=None):
+        """The appliance learning of a meter behind the hub: which meter first, when there are several."""
         return await self.async_step_hub_meter()
 
     async def async_step_hub_meter(self, user_input=None):
@@ -536,5 +608,84 @@ class HubOptionsFlow(LearningOptions, config_entries.OptionsFlow):
             vol.Required("meter", default=next(iter(found))): selector.SelectSelector(selector.SelectSelectorConfig(
                 options=[selector.SelectOptionDict(value=k, label=v.name) for k, v in found.items()]))}))
 
-    async def async_step_learning_menu(self, user_input=None):
-        return self._learning_menu("learning_menu")
+    async def async_step_hub_report(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """Report a problem: what it is about and what happened, in the user's own words."""
+        from . import report
+
+        if user_input is not None:
+            self._report = await report.async_build(
+                self.hass, self.config_entry, user_input["report_area"], user_input["report_when"],
+                user_input.get("report_text") or "")
+            return await self.async_step_report_send()
+        pick = lambda key, values: selector.SelectSelector(selector.SelectSelectorConfig(  # noqa: E731
+            options=list(values), translation_key=key, mode=selector.SelectSelectorMode.DROPDOWN))
+        return self.async_show_form(step_id="hub_report", data_schema=vol.Schema({
+            vol.Required("report_area", default="devices"): pick("hub_report_area", report.AREAS),
+            vol.Required("report_when", default="day"): pick("report_when", report.WHENS),
+            vol.Optional("report_text"): selector.TextSelector(selector.TextSelectorConfig(multiline=True)),
+        }), description_placeholders={"address": report.SUPPORT})
+
+    async def async_step_report_send(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """The finished mail and the file. Nothing is sent from here: the user's mail app does it."""
+        from . import report
+
+        if user_input is not None:      # nothing changed: closing must not reload the integration
+            return self.async_create_entry(title="", data=dict(self.config_entry.options))
+        made = self._report
+        return self.async_show_form(step_id="report_fits", data_schema=vol.Schema({}),
+                                    description_placeholders={"mailto": made["mailto"], "file": made["file_url"],
+                                                              "address": report.SUPPORT, "subject": made["subject"]})
+
+    async_step_report_fits = async_step_report_send
+
+    async def async_step_hub_settings(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        entry = self.config_entry
+        options, data = entry.options, entry.data
+        local = data.get(CONF_CONNECTION_MODE, CONNECTION_MODE_LOCAL) == CONNECTION_MODE_LOCAL
+        coordinator = getattr(entry, "runtime_data", None)
+        has_covers = bool(options.get(CONF_INVERT_COVERS)) or (
+            coordinator is not None and any("LIFT" in coordinator.capabilities(d) for d in coordinator.devices))
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            host = (user_input.get(CONF_HUB_HOST) or "").strip()
+            if local and host and host != data.get(CONF_HUB_HOST):
+                errors = await self._check_host(host)
+            if not errors:
+                new_options = {
+                    **options,
+                    CONF_READ_ONLY: bool(user_input[CONF_READ_ONLY]),
+                    CONF_ENTITY_NAMES: user_input[CONF_ENTITY_NAMES],
+                    **({CONF_INVERT_COVERS: bool(user_input[CONF_INVERT_COVERS])} if has_covers else {}),
+                }
+                if local and host and host != data.get(CONF_HUB_HOST):
+                    # the address is part of the entry's data: change both at once, so the entry reloads once
+                    # (changed options reload it; with the same options the new address does)
+                    same_options = new_options == dict(options)
+                    self.hass.config_entries.async_update_entry(
+                        entry, data={**data, CONF_HUB_HOST: host}, options=new_options)
+                    if same_options:
+                        self.hass.config_entries.async_schedule_reload(entry.entry_id)
+                return self.async_create_entry(data=new_options)
+
+        schema: dict[Any, Any] = {}
+        if local:
+            schema[vol.Required(CONF_HUB_HOST, default=data.get(CONF_HUB_HOST) or "")] = str
+        schema[vol.Required(CONF_READ_ONLY, default=bool(options.get(CONF_READ_ONLY, False)))] = bool
+        schema[vol.Required(CONF_ENTITY_NAMES, default=options.get(CONF_ENTITY_NAMES, NAMES_ENGLISH))] = SelectSelector(
+            SelectSelectorConfig(options=[NAMES_ENGLISH, NAMES_LANGUAGE], translation_key=CONF_ENTITY_NAMES,
+                                 mode=SelectSelectorMode.LIST))
+        if has_covers:
+            schema[vol.Required(CONF_INVERT_COVERS, default=bool(options.get(CONF_INVERT_COVERS, False)))] = bool
+        return self.async_show_form(step_id="hub_settings", data_schema=vol.Schema(schema), errors=errors)
+
+    async def _check_host(self, host: str) -> dict[str, str]:
+        """Errors when the address does not answer as this entry's hub (nothing is saved before it does)."""
+        info = await CozifyHubAuth(async_get_clientsession(self.hass)).get_hub_info_local(host)
+        hub_id = info.get("hubId", "")
+        if not info.get("reachable"):
+            return {"base": "hub_not_found"}
+        if not hub_id:
+            return {"base": "not_a_hub"}
+        if hub_id != (self.config_entry.data.get(CONF_HUB_ID) or self.config_entry.unique_id):
+            return {"base": "wrong_hub"}
+        return {}

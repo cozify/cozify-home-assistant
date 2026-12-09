@@ -24,6 +24,7 @@ from homeassistant.util import dt as dt_util, slugify
 
 from .const import DEFAULT_HISTORY_STEP, DOMAIN, HISTORY_STEP, KIND, KIND_HUB
 from .nilm import Library, Model, NilmEngine, Store
+from .naming import KIND_TYPE, TYPE_KIND, category_of_type, guess_type
 from .nilm.categories import guess_category
 from .nilm.engine import BIG_W
 from . import describe, household
@@ -32,6 +33,8 @@ from .nilm import series as series_mod
 from .nilm.meters import LATE_WINDOW_S, Meters, TrendTracker, cycle_bucket
 from .nilm.signatures import name_fits
 from .nilm.store import signature_id
+from .contribute import async_export
+from .library_sync import community_entries
 from .source import Meter, Price, kwh as to_kwh, watts as to_watts
 
 _LOGGER = logging.getLogger(__name__)
@@ -180,7 +183,7 @@ class NilmRuntime:
         self._apply_rejected()
         self.runs: dict[str, dict] = {}
         self.history: dict = {}
-        self.editing: dict = {"name": None, "new": ""}
+        self.editing: dict = self._blank_edit()
         self._edit_timer = None
         # Metered devices (EV chargers, plugs) and temperature trends (1.6.0)
         self.meters = Meters(on_learned=self._save_meter)
@@ -219,6 +222,7 @@ class NilmRuntime:
         self.engine.library.wrong = store.wrong_pairs()
         self.engine.library.add_models(entry.options.get(household.MODELS))     # models the household named
         describe.apply(self.engine.library, entry.options.get(describe.DESCRIBED))  # what the user described
+        self.engine.library.set_community(community_entries(hass))      # the shared library, after all of that
         self.engine.local_hour = lambda ts: dt_util.as_local(dt_util.utc_from_timestamp(ts)).hour
         self.engine.hint_name = lambda e: self._names.get(e, e)
         self.engine.trusted_hints = set(entry.options.get("appliance_context_entities") or [])
@@ -244,7 +248,7 @@ class NilmRuntime:
         self.last_history: dict | None = None
         self.history_running: dict | None = None
         # What the user is naming from the dashboard (select, text and button entities)
-        self.naming: dict = {"cycle_id": None, "name": "", "category": "other"}
+        self.naming: dict = self._blank_naming()
         self.flow_period = "today"                  # what the dashboard's flow chart shows (not kept over a restart)
         self.stats: dict = {}
         self._stats_at = 0.0
@@ -759,7 +763,7 @@ class NilmRuntime:
                 continue
             if longest is not None and now - ev.ts > max(longest, 600.0):
                 continue                      # it never runs this long: something else started
-            if sig.source == "seed" and now - ev.ts > sig.dur_max_s:
+            if sig.source in ("seed", "community") and now - ev.ts > sig.dur_max_s:
                 continue                      # nor does this kind of appliance (its off-step was missed)
             if sc >= (0.45 if recent else 0.55):
                 return True
@@ -958,7 +962,21 @@ class NilmRuntime:
         if not new:
             raise ServiceValidationError(translation_domain=DOMAIN, translation_key="enter_name")
         if old in self.thermal:
-            raise ServiceValidationError(translation_domain=DOMAIN, translation_key="measured_name")
+            # A fridge or freezer seen in its own temperature takes your name too; the temperature sensor
+            # keeps its own.
+            if new != old and new in self.appliances():
+                raise ServiceValidationError(translation_domain=DOMAIN, translation_key="name_taken")
+            eid = self.thermal[old]["entity"]
+            self._meter_names[eid] = new
+            await self.hass.async_add_executor_job(self.store.allow, new)
+            self._apply_rejected()
+            await self.hass.async_add_executor_job(self.store.name_meters, [eid], new)
+            await self.hass.async_add_executor_job(self.store.rename_label, old, new)
+            if old != new:
+                self.thermal[new] = self.thermal.pop(old)      # at once; the next refresh keeps it
+            await self.async_refresh_thermal()
+            await self.async_appliances_changed()
+            return
         if old in self.metered_appliances():
             # A measured device takes your name. Give it the name of an appliance you already
             # named (the plug in front of the coffee machine) and the two are one from now on.
@@ -1062,7 +1080,8 @@ class NilmRuntime:
         ev = self.unknown_event(cycle_id)
         self.naming = {"cycle_id": cycle_id if ev else None,
                        "name": (ev or {}).get("suggestion") or "",
-                       "category": self.naming.get("category", "other")}
+                       "category": self.naming.get("category", "other"), "make": "", "model": "",
+                       "type": guess_type((ev or {}).get("suggestion") or "")}
         self._write_naming()
 
     @callback
@@ -1105,7 +1124,7 @@ class NilmRuntime:
             @callback       # in the event loop: it writes entity states
             def _close(_now) -> None:
                 self._edit_timer = None
-                self.editing = {"name": None, "new": ""}
+                self.editing = self._blank_edit()
                 self._write_naming()
             self._edit_timer = async_call_later(self.hass, EDIT_OPEN_S, _close)
         self._write_naming()
@@ -1115,13 +1134,113 @@ class NilmRuntime:
         if not name:
             raise ServiceValidationError(translation_domain=DOMAIN, translation_key="pick_appliance")
         if action == "rename":
-            await self.async_rename(name, self.editing.get("new") or "")
+            new = (self.editing.get("new") or "").strip() or name
+            kind, make, model = self.editing.get("type"), self.editing.get("make"), self.editing.get("model")
+            if new != name:
+                await self.async_rename(name, new)
+            await self.async_save_details(new, make, model, old=name, kind=kind)
+            group = category_of_type(kind)
+            if group != "other" and group != self.appliances().get(new) and self.source(new) == "named":
+                await self.hass.async_add_executor_job(self._set_category, new, group)
+                await self.async_appliances_changed()
         elif action == "forget":
             await self.async_forget(name)
         else:
             await self.async_confirm(name)
-        self.editing = {"name": None, "new": ""}
+        self.editing = self._blank_edit()
         self._write_naming()
+
+    @staticmethod
+    def _blank_naming() -> dict:
+        return {"cycle_id": None, "name": "", "category": "other", "make": "", "model": "", "type": "other"}
+
+    @staticmethod
+    def _blank_edit() -> dict:
+        return {"name": None, "new": "", "make": "", "model": "", "type": "other"}
+
+    def _set_category(self, name: str, group: str) -> None:
+        self.store.set_category(name, group)
+        self.store.rebuild_personal()
+        self.engine.refresh_personal()
+
+    def details_of(self, name: str) -> dict:
+        """Make, model and type of any appliance (named, measured, recognised or seen in its own
+        temperature): what the user typed in the fields, else what the catalogue knows from a
+        description of the same kind of appliance or from the household answers. Empty when none."""
+        from .nilm.signatures import find_model
+        described = self.entry.options.get(describe.DESCRIBED) or []
+
+        def read(item: dict) -> dict:
+            make = (item.get("brand") or "").strip()
+            model = (item.get("model") or "").strip()
+            kind = (item.get("type") or "").strip() or None
+            if make or kind:
+                if make and model.lower().startswith(make.lower()):
+                    model = model[len(make):].strip()
+                return {"make": make, "model": model, "type": kind}
+            known = describe.understand(item.get("name") or "", describe._all(item), item.get("ai"))["model"]
+            if known:
+                return {"make": known["brand"], "model": known["model"], "type": KIND_TYPE.get(known.get("kind"))}
+            return {"make": "", "model": "", "type": None}
+
+        for item in described:                      # under this very name
+            if item.get("name") == name:
+                got = read(item)
+                if got["make"] or got["model"] or got["type"]:
+                    return got
+        want = guess_type(name)
+        others = [a for a in self.appliances() if a != name]
+        if want != "other" and not any(guess_type(a) == want for a in others):
+            # described under another name, but the same kind of appliance, and the only one of its kind
+            # (with two fridges nothing is borrowed: it would be a guess about the wrong one)
+            for item in described:
+                if item.get("name") in others:
+                    continue
+                got = read(item)
+                if (got["type"] or guess_type(item.get("name") or "")) == want and (got["make"] or got["model"]):
+                    return {**got, "type": got["type"] or want}
+            kind = TYPE_KIND.get(want)
+            typed = ((self.entry.options.get(household.MODELS) or {}).get(kind) or "").strip() if kind else ""
+            if typed:
+                known = find_model(kind, typed)
+                if known:
+                    return {"make": known["brand"], "model": known["model"], "type": want}
+                return {"make": "", "model": typed, "type": want}
+        return {"make": "", "model": "", "type": None}
+
+    @callback
+    def async_pick_edit(self, name: str | None) -> None:
+        """Pick an appliance to change: its name, make, model and type are filled in."""
+        if name and name in self.appliances():
+            got = self.details_of(name)
+            got["type"] = got["type"] or guess_type(name)
+            self.async_edit(name=name, new=name, **got)
+        else:
+            self.async_edit(name=None, new="", make="", model="", type="other")
+
+    async def async_save_details(self, name: str, make: str, model: str, old: str | None = None,
+                                 kind: str | None = None) -> None:
+        """Keep make, model and type of an appliance with the user's own descriptions. No reload: only
+        what the learning reads is refreshed."""
+        make, model = (make or "").strip(), (model or "").strip()
+        kind = (kind or "").strip()
+        kind = "" if kind == "other" else kind
+        items = [dict(d) for d in self.entry.options.get(describe.DESCRIBED) or []]
+        item = next((d for d in items if d.get("name") in (name, old or name)), None)
+        if item is None:
+            if not (make or model or kind):
+                return
+            item = {"name": name, "model": "", "text": ""}
+            items.append(item)
+        item["name"] = name
+        item["brand"] = make
+        item["model"] = f"{make} {model}".strip()
+        item["type"] = kind
+        if not (item["model"] or kind or (item.get("text") or "").strip()):
+            items.remove(item)
+        from .learning import async_save_quietly
+        async_save_quietly(self.hass, self.entry, {describe.DESCRIBED: items})     # no reload
+        await self.hass.async_add_executor_job(describe.apply, self.engine.library, items)
 
     @callback
     def _write_naming(self) -> None:
@@ -1136,12 +1255,18 @@ class NilmRuntime:
             raise ServiceValidationError(translation_domain=DOMAIN, translation_key="pick_event")
         if not name:
             raise ServiceValidationError(translation_domain=DOMAIN, translation_key="enter_name")
+        kind = self.naming.get("type") or "other"
         category = self.naming.get("category") or "other"
+        if (group := category_of_type(kind)) != "other":
+            category = group                    # the type, when given, decides the group (the icon)
         if category == "other":
             category = guess_category(name)
+        make, model = self.naming.get("make") or "", self.naming.get("model") or ""
         await self.hass.async_add_executor_job(self.store.allow, name)
         await self.hass.async_add_executor_job(self.engine.label, cid, name, category)
-        self.naming = {"cycle_id": None, "name": "", "category": "other"}
+        if make or model or kind != "other":
+            await self.async_save_details(name, make, model, kind=kind)
+        self.naming = self._blank_naming()
         await self.async_appliances_changed()
         self.async_auto_pick()
         return name
@@ -1156,6 +1281,8 @@ class NilmRuntime:
         known = self.appliances().get(choices[index])
         if known:
             self.naming["category"] = known
+        if (self.naming.get("type") or "other") == "other":
+            self.naming["type"] = guess_type(choices[index])
         return await self.async_label_picked()
 
     async def async_ignore_picked(self) -> None:
@@ -1163,7 +1290,7 @@ class NilmRuntime:
         if cid is None or self.unknown_event(cid) is None:
             raise ServiceValidationError(translation_domain=DOMAIN, translation_key="pick_event")
         await self.hass.async_add_executor_job(self.store.ignore, cid)
-        self.naming = {"cycle_id": None, "name": "", "category": "other"}
+        self.naming = self._blank_naming()
         await self.hass.async_add_executor_job(self.refresh_stats)
         self.async_auto_pick()
         for ent in self.listeners:
@@ -1368,7 +1495,7 @@ class NilmRuntime:
         during those runs than just before them (the median over three days), so the appliance
         is found even when its 100 W step drowns among the other steps.
         """
-        sensors = {eid: self._names.get(eid, eid) for eid, kind in self._kind.items()
+        sensors = {eid: self._meter_names.get(eid) or self._names.get(eid, eid) for eid, kind in self._kind.items()
                    if kind == "temperature" and COOL_WORDS.search(self._names.get(eid, eid))}
         power_ids = self._power_ids()
         if not sensors or not power_ids or "recorder" not in self.hass.config.components:
@@ -1394,6 +1521,7 @@ class NilmRuntime:
         past: dict[tuple[str, str], list[float]] = {}
         notes = [f"power readings {len(power)}"]
         for eid, name in sensors.items():
+            name = self._meter_names.get(eid) or name       # renamed while the statistics were read
             temps = rows(eid)
             runs = series_mod.cooling_runs(temps)
             detail: dict = {}
@@ -2069,6 +2197,13 @@ def async_register_services(hass: HomeAssistant) -> None:
                 "measured": sorted(cur.metered_appliances()),
                 "hints": await hass.async_add_executor_job(cur.hint_rows)}
 
+    async def _contribute(call: ServiceCall) -> ServiceResponse:
+        return await async_export(hass, _runtime(call))
+
+    if not hass.services.has_service(DOMAIN, "export_signatures"):
+        hass.services.async_register(DOMAIN, "export_signatures", _contribute,
+                                     vol.Schema({vol.Optional("entry_id"): cv.string}),
+                                     supports_response=SupportsResponse.ONLY)
     if not hass.services.has_service(DOMAIN, "label_cycle"):
         hass.services.async_register(DOMAIN, "label_cycle", _label, SERVICE_LABEL)
         hass.services.async_register(DOMAIN, "ignore_cycle", _ignore, SERVICE_IGNORE)

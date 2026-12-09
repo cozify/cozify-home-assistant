@@ -230,6 +230,7 @@
         "menu_options": {
           "general": "Integration: update interval, live stream, entity names",
           "pricing": "Price and tariffs: margin, transfer, tax, fees",
+          "alarms": "Alarms: fuse overload and effect tariff limits",
           "han_report": "Report a problem: a finished mail to support",
           "describe": "Tell about an appliance: what, how, when, brand",
           "house": "Rooms: which rooms this meter measures",
@@ -237,7 +238,10 @@
           "learning": "Devices that help: hints, known loads, devices to leave out",
           "report": "Report a problem: a finished mail to support",
           "learning_role": "Appliance learning: on or off, and the meter's role",
-          "learning_menu": "Appliance learning of this meter"
+          "learning_menu": "Appliance learning of this meter",
+          "hub_settings": "Settings: address, read-only, entity names",
+          "hub_report": "Report a problem: a finished mail to support",
+          "names": "Entity names: English or the language of Home Assistant"
         }
       },
       "general": {
@@ -313,6 +317,15 @@
           "price_low": "The colours of the price on the dashboard."
         }
       },
+      "alarms": {
+        "title": "Alarm limits",
+        "description": "Warns when a phase carries more than this share of the main fuse for 10 seconds. The effect tariff alarm watches the average power of the last 15-minute periods in a row (4 = 60 minutes, as in the Energy Authority regulation, which applies at the latest from 2029) and warns when it is heading above the limit. By law the fee is for the part above 8 kW, so that is the default; with 0 the limit is the highest value of this month. Some grid companies already use another rule: set the number of periods and the limit to match your grid company.",
+        "data": {
+          "warn_pct": "Warn at this share of the main fuse (%)",
+          "effect_limit": "Effect tariff alarm limit (kW, 0 = the highest value this month)",
+          "periods": "Number of 15-minute periods in a row (4 = 60 minutes)"
+        }
+      },
       "han_report": {
         "title": "Report a problem",
         "description": "Tell what is wrong in your own words. The next page gives you a finished mail to {address} with the data needed to find the fault. Nothing is sent from here: your own mail app sends it, and you see everything first.\n\nNever included: serial number, network addresses, Wi-Fi name, passwords or keys, mail addresses, and the names of rooms and other devices.",
@@ -327,7 +340,7 @@
       },
       "describe": {
         "title": "Tell about an appliance",
-        "description": "Write freely, in your own words: what it is and how and when it is used. Everything is optional and nothing technical is needed. Example: name \"Tumble dryer\", brand and model \"Miele TWE720 WP\", description \"Usually an hour in the afternoon after the laundry.\" The integration uses what it understands to guess better, under the name you give, and keeps the rest as written.\n\nTo change a description, write the same name again. To remove one, write only its name.\n\nAlready described:\n{list}",
+        "description": "Write freely, in your own words: what it is and how and when it is used. Everything is optional and nothing technical is needed. Example: name \"Tumble dryer\", brand and model \"Miele TWE720 WP\", description \"Usually an hour in the afternoon after the laundry.\" The integration uses what it understands to guess better, under the name you give, and keeps the rest as written.\n\nTo change a description, write the same name again. To remove one, write only its name.\n\nIf you have picked an AI Task under Devices that help, the words you write here are sent to it once, when you save.\n\nAlready described:\n{list}",
         "data": {
           "appliance_name": "Name",
           "appliance_model": "Brand and model",
@@ -375,11 +388,15 @@
           "appliance_mask_entities": "Known loads to mask (e.g. EV charger status)",
           "appliance_context_entities": "Devices that give hints (switches, plugs, sensors)",
           "appliance_auto_hints": "Use devices around the house automatically (switches, plugs, chargers, heat pumps, temperatures)",
-          "appliance_exclude_entities": "Devices to leave out"
+          "appliance_exclude_entities": "Devices to leave out",
+          "ai_task_entity": "Your own AI service (optional)",
+          "appliance_shared_library": "Use the shared appliance library (optional)"
         },
         "data_description": {
           "appliance_auto_hints": "Power sensors are subtracted from the meter readings once it is clear which phases they use, and name cycles directly. Switches, heat pumps and temperature trends become hints, and name cycles automatically once they have matched the same kind of cycle often enough. Everything stays local.",
-          "appliance_exclude_entities": "For example a second whole-house meter, which would hide everything."
+          "appliance_exclude_entities": "For example a second whole-house meter, which would hide everything.",
+          "ai_task_entity": "Pick an AI Task from Home Assistant to help understand the appliances you describe. Only the words you write about an appliance (name, brand, model, text) are sent to that service, once, when you save the description; nothing else is sent. With a cloud service they leave your home. Leave empty to keep everything local.",
+          "appliance_shared_library": "When switched on, and once Cozify has published a shared library, a file of appliance signatures from other homes is read from the Cozify repository on GitHub about once a day. Nothing about your home is sent, only the file is requested. Its entries are used after the built-in library and never replace it. Off keeps everything local."
         }
       },
       "report": {
@@ -394,6 +411,18 @@
         "data_description": {
           "report_text": "What you did, what you expected and what you saw instead.",
           "report_names": "With the names a fault such as the dishwasher being called a washing machine can be found. Turn off to send them as appliance 1, appliance 2."
+        }
+      },
+      "hub_report": {
+        "title": "Report a problem",
+        "description": "Tell what is wrong in your own words. The next page gives you a finished mail to {address} with the data needed to find the fault. Nothing is sent from here: your own mail app sends it, and you see everything first.\n\nSent on purpose: the ID of this HUB, so that support can find it. Never included: other serial numbers, network addresses, MAC addresses, Wi-Fi name, passwords or keys, mail addresses, entity ids, and the names of rooms, devices, rules and scenes (they are written as device 1, rule 1 and so on).",
+        "data": {
+          "report_area": "What is it about?",
+          "report_when": "When did it happen?",
+          "report_text": "What happened?"
+        },
+        "data_description": {
+          "report_text": "What you did, what you expected and what you saw instead."
         }
       },
       "report_fits": {
@@ -425,15 +454,44 @@
         "data": {
           "meter": "Meter"
         }
+      },
+      "hub_settings": {
+        "title": "Cozify HUB",
+        "description": "Changing a setting reloads the integration.",
+        "data": {
+          "hub_host": "Hub address (IP address or host name)",
+          "read_only": "Read-only (never write to the hub)",
+          "entity_names": "Entity names",
+          "invert_covers": "Reverse curtain and blind positions"
+        },
+        "data_description": {
+          "hub_host": "The local address of the hub. Change it when the hub has got a new address; it is checked before it is saved.",
+          "read_only": "Nothing is sent to the hub. Lights, switches, thermostats, curtains, valves, fans, air conditioners and scenes are not made while it is on and come back with their history when it is turned off; their state is shown as sensors instead.",
+          "entity_names": "Names of the sensors and other entities. Entity ids stay English and the same either way. Names you gave yourself are never changed.",
+          "invert_covers": "Turn on if your curtains show open when they are closed. Applies to the position, open and close, and the read-only position sensor."
+        }
+      },
+      "names": {
+        "title": "Appliance learning",
+        "data": {
+          "entity_names": "Entity names"
+        },
+        "data_description": {
+          "entity_names": "Names of the sensors, selections and other entities. Entity ids stay English and the same either way. Names you gave yourself are never changed."
+        }
       }
     },
     "error": {
       "invalid_number": "Write a number, for example 2.5 or 2,5",
       "invalid_date": "Write the date as day.month, for example 1.11",
       "low_not_below_high": "Must be higher than the low price",
-      "main_needed": "There is always one main meter. To change this one, choose another meter as the main meter in that meter's options."
+      "main_needed": "There is always one main meter. To change this one, choose another meter as the main meter in that meter's options.",
+      "hub_not_found": "Nothing answers at this address. Check the IP address and that the HUB is on the same network as Home Assistant.",
+      "not_a_hub": "Something answers at this address, but it is not a Cozify HUB.",
+      "wrong_hub": "A different HUB answers at this address. Enter the address of this HUB."
     },
     "abort": {
+      "alarms_not_ready": "The alarms are not ready yet. Try again in a minute.",
       "no_meters": "No meter behind this hub learns appliances: only 3-phase meters do. The hub must be connected."
     }
   },
@@ -465,6 +523,159 @@
           "winter_day": "Winter day",
           "other_time": "Other time"
         }
+      },
+      "hub_temperature": {
+        "name": "Temperature"
+      },
+      "hub_humidity": {
+        "name": "Humidity"
+      },
+      "hub_pressure": {
+        "name": "Pressure"
+      },
+      "hub_lux": {
+        "name": "Illuminance"
+      },
+      "hub_co2_ppm": {
+        "name": "CO₂"
+      },
+      "hub_voc_ppm": {
+        "name": "VOC"
+      },
+      "hub_active_power": {
+        "name": "Power"
+      },
+      "hub_power": {
+        "name": "Power"
+      },
+      "hub_active_current": {
+        "name": "Current"
+      },
+      "hub_total_power": {
+        "name": "Energy"
+      },
+      "hub_power_today": {
+        "name": "Energy Today"
+      },
+      "hub_power_yesterday": {
+        "name": "Energy Yesterday"
+      },
+      "hub_battery": {
+        "name": "Battery"
+      },
+      "hub_battery_v": {
+        "name": "Battery Voltage"
+      },
+      "hub_rssi": {
+        "name": "Signal Strength"
+      },
+      "hub_flow": {
+        "name": "Water Flow"
+      },
+      "hub_flow_volume": {
+        "name": "Water Volume"
+      },
+      "hub_flow_temperature": {
+        "name": "Water Temperature"
+      },
+      "hub_fresh_temperature": {
+        "name": "Fresh Air Temp"
+      },
+      "hub_supply_temperature": {
+        "name": "Supply Air Temp"
+      },
+      "hub_extract_temperature": {
+        "name": "Extract Air Temp"
+      },
+      "hub_heating_demand": {
+        "name": "Heating Demand"
+      },
+      "hub_analog_value": {
+        "name": "Value"
+      },
+      "hub_last_seen": {
+        "name": "Last Seen"
+      },
+      "hub_phase_power_1": {
+        "name": "Power L1"
+      },
+      "hub_phase_current_1": {
+        "name": "Current L1"
+      },
+      "hub_phase_voltage_1": {
+        "name": "Voltage L1"
+      },
+      "hub_phase_power_2": {
+        "name": "Power L2"
+      },
+      "hub_phase_current_2": {
+        "name": "Current L2"
+      },
+      "hub_phase_voltage_2": {
+        "name": "Voltage L2"
+      },
+      "hub_phase_power_3": {
+        "name": "Power L3"
+      },
+      "hub_phase_current_3": {
+        "name": "Current L3"
+      },
+      "hub_phase_voltage_3": {
+        "name": "Voltage L3"
+      },
+      "hub_target_temperature": {
+        "name": "Target temperature"
+      },
+      "hub_cover_position": {
+        "name": "Position"
+      },
+      "hub_valve_opening": {
+        "name": "Opening"
+      },
+      "hub_ventilation_mode": {
+        "name": "Ventilation mode",
+        "state": {
+          "stopped": "Stopped",
+          "traveling": "Traveling",
+          "away": "Away",
+          "home": "Home",
+          "boost": "Boost"
+        }
+      },
+      "hub_fan_speed": {
+        "name": "Fan mode",
+        "state": {
+          "off": "Off",
+          "min": "Minimum",
+          "low": "Low",
+          "medium": "Medium",
+          "high": "High",
+          "max": "Maximum",
+          "auto": "Auto"
+        }
+      },
+      "hub_aircon_mode": {
+        "name": "Mode",
+        "state": {
+          "off": "Off",
+          "auto": "Auto",
+          "cool": "Cool",
+          "dry": "Dry",
+          "heat": "Heat",
+          "lowheat": "Low heat"
+        }
+      },
+      "hub_setpoint": {
+        "name": "Setpoint"
+      },
+      "hub_value": {
+        "name": "Value"
+      },
+      "hub_volume": {
+        "name": "Volume"
+      },
+      "hub_microphone_volume": {
+        "name": "Microphone volume"
       },
       "connection": {
         "name": "Connection",
@@ -515,6 +726,58 @@
           "month": "Month",
           "year": "Year"
         }
+      },
+      "nilm_type": {
+        "name": "Event type",
+        "state": {
+          "washing_machine": "Washing machine",
+          "tumble_dryer": "Tumble dryer",
+          "dishwasher": "Dishwasher",
+          "oven": "Oven",
+          "hob": "Hob",
+          "microwave_oven": "Microwave oven",
+          "refrigerator": "Refrigerator",
+          "freezer": "Freezer",
+          "coffee_machine": "Coffee machine",
+          "kettle": "Kettle",
+          "toaster": "Toaster",
+          "sauna_heater": "Sauna heater",
+          "ev_charger": "EV charger",
+          "air_heat_pump": "Air heat pump",
+          "water_heater": "Water heater",
+          "floor_heating": "Floor heating",
+          "electric_heater": "Electric heater",
+          "tv": "TV",
+          "computer": "Computer",
+          "vacuum_cleaner": "Vacuum cleaner",
+          "other": "Other (type it below)"
+        }
+      },
+      "nilm_edit_type": {
+        "name": "Appliance type",
+        "state": {
+          "washing_machine": "Washing machine",
+          "tumble_dryer": "Tumble dryer",
+          "dishwasher": "Dishwasher",
+          "oven": "Oven",
+          "hob": "Hob",
+          "microwave_oven": "Microwave oven",
+          "refrigerator": "Refrigerator",
+          "freezer": "Freezer",
+          "coffee_machine": "Coffee machine",
+          "kettle": "Kettle",
+          "toaster": "Toaster",
+          "sauna_heater": "Sauna heater",
+          "ev_charger": "EV charger",
+          "air_heat_pump": "Air heat pump",
+          "water_heater": "Water heater",
+          "floor_heating": "Floor heating",
+          "electric_heater": "Electric heater",
+          "tv": "TV",
+          "computer": "Computer",
+          "vacuum_cleaner": "Vacuum cleaner",
+          "other": "Other (type it below)"
+        }
       }
     },
     "text": {
@@ -523,6 +786,24 @@
       },
       "nilm_edit_name": {
         "name": "New appliance name"
+      },
+      "nilm_make": {
+        "name": "Event make"
+      },
+      "nilm_model": {
+        "name": "Event model"
+      },
+      "nilm_type_custom": {
+        "name": "Event other type"
+      },
+      "nilm_edit_make": {
+        "name": "Appliance make"
+      },
+      "nilm_edit_model": {
+        "name": "Appliance model"
+      },
+      "nilm_edit_type_custom": {
+        "name": "Appliance other type"
       }
     },
     "button": {
@@ -554,9 +835,139 @@
         "name": "Remove appliance"
       }
     },
+    "number": {
+      "setpoint": {
+        "name": "Setpoint"
+      },
+      "value": {
+        "name": "Value"
+      },
+      "volume": {
+        "name": "Volume"
+      },
+      "microphone_volume": {
+        "name": "Microphone volume"
+      }
+    },
     "switch": {
+      "mute": {
+        "name": "Mute"
+      },
+      "microphone_mute": {
+        "name": "Microphone mute"
+      },
+      "signal": {
+        "name": "Signal"
+      },
+      "rule": {
+        "name": "Rule: {name}"
+      },
+      "read_only_mode": {
+        "name": "Read-only mode"
+      },
       "nilm_learning": {
         "name": "Appliance learning"
+      }
+    },
+    "event": {
+      "alert": {
+        "name": "Alert",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "pressed": "Pressed"
+            }
+          }
+        }
+      },
+      "doorbell": {
+        "name": "Doorbell",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "ring": "Ring"
+            }
+          }
+        }
+      }
+    },
+    "fan": {
+      "ventilation": {
+        "state_attributes": {
+          "preset_mode": {
+            "state": {
+              "traveling": "Traveling",
+              "away": "Away",
+              "home": "Home",
+              "boost": "Boost",
+              "auto": "Auto",
+              "fireplace": "Fireplace"
+            }
+          }
+        }
+      }
+    },
+    "climate": {
+      "aircon": {
+        "state_attributes": {
+          "preset_mode": {
+            "state": {
+              "low_heat": "Low heat"
+            }
+          },
+          "fan_mode": {
+            "state": {
+              "auto": "Auto",
+              "min": "Minimum",
+              "norm": "Normal",
+              "max": "Maximum"
+            }
+          }
+        }
+      }
+    },
+    "binary_sensor": {
+      "motion": {
+        "name": "Motion"
+      },
+      "open": {
+        "name": "Contact"
+      },
+      "alert": {
+        "name": "Smoke"
+      },
+      "moisture": {
+        "name": "Moisture"
+      },
+      "twilight": {
+        "name": "Twilight"
+      },
+      "low_temp": {
+        "name": "Low Temperature"
+      },
+      "co_detected": {
+        "name": "Carbon Monoxide"
+      },
+      "battery_low": {
+        "name": "Battery Low"
+      },
+      "siren_on": {
+        "name": "Siren"
+      },
+      "mute": {
+        "name": "Mute"
+      },
+      "microphone_mute": {
+        "name": "Microphone mute"
+      },
+      "signal": {
+        "name": "Signal"
+      },
+      "fireplace_function": {
+        "name": "Fireplace function"
+      },
+      "rule": {
+        "name": "Rule: {name}"
       }
     }
   },
@@ -599,6 +1010,63 @@
     },
     "old_still_loaded": {
       "message": "{title} of the old integration is still in use; disable it, and this entry takes over its entities."
+    },
+    "hub_error": {
+      "message": "The Cozify HUB did not take the command: {error}"
+    },
+    "hub_key_refused": {
+      "message": "The Cozify HUB refused the key: {error}"
+    },
+    "hub_read_only": {
+      "message": "This HUB is in read-only mode, so nothing can be written to it. Turn off read-only mode in the options to allow it."
+    },
+    "no_loaded_hub": {
+      "message": "No loaded Cozify HUB was found. Add the integration or wait until it has loaded."
+    },
+    "several_hubs": {
+      "message": "Several hubs are configured. Pass config_entry_id to choose one."
+    },
+    "not_found": {
+      "message": "\"{ref}\" was not found on the hub."
+    },
+    "ambiguous": {
+      "message": "\"{ref}\" matches more than one item on the hub. Use the id instead."
+    },
+    "confirm_required": {
+      "message": "Set confirm to true to delete a hub rule."
+    },
+    "path_not_allowed": {
+      "message": "{path} is not in allowlist_external_dirs."
+    },
+    "no_devices_given": {
+      "message": "Give entity_ids of Cozify entities or device_ids."
+    },
+    "rule_invalid": {
+      "message": "The rule could not be deployed."
+    },
+    "rule_source_too_large": {
+      "message": "The rule source code is too large."
+    },
+    "rule_source_no_class": {
+      "message": "The source code must define a class that derives from Rule."
+    },
+    "rule_source_no_type": {
+      "message": "The rule class needs a type attribute, for example type = \"MY_RULE\"."
+    },
+    "rule_no_custom_feature": {
+      "message": "This hub does not have the CUSTOM_RULES feature."
+    },
+    "no_rule_source": {
+      "message": "Give the rule source code, or the path of a .py file."
+    },
+    "name_taken": {
+      "message": "That name is already used by another appliance."
+    },
+    "nothing_to_contribute": {
+      "message": "Nothing to contribute yet: no appliance has been named at least five times, with a type that can be shared."
+    },
+    "hub_key_expired": {
+      "message": "The hub key has expired and the Cozify cloud did not renew it yet."
     }
   },
   "issues": {
@@ -684,6 +1152,18 @@
         "other": "Something else"
       }
     },
+    "hub_report_area": {
+      "options": {
+        "devices": "A device is missing, wrong or does not answer",
+        "new_device": "A device type that is not supported well",
+        "rules": "Rules",
+        "scenes": "Scenes",
+        "values": "Wrong values",
+        "connection": "The connection to the HUB",
+        "dashboard": "The dashboard",
+        "other": "Something else"
+      }
+    },
     "entity_names": {
       "options": {
         "english": "English",
@@ -696,6 +1176,192 @@
         "group": "A group circuit: subtracted from the main meter",
         "duplicate": "The whole connection again: compared with the main meter"
       }
+    },
+    "on_off": {
+      "options": {
+        "on": "On",
+        "off": "Off"
+      }
+    }
+  },
+  "services": {
+    "run_scene": {
+      "name": "Run scene",
+      "description": "Turn a hub scene on or off.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Hub",
+          "description": "Hub (needed if several are configured)."
+        },
+        "scene": {
+          "name": "Scene",
+          "description": "Scene name or id."
+        },
+        "state": {
+          "name": "State",
+          "description": "Switch on or off."
+        }
+      }
+    },
+    "set_rule_state": {
+      "name": "Set rule state",
+      "description": "Enable or disable a hub rule.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Hub",
+          "description": "Hub."
+        },
+        "rule": {
+          "name": "Rule",
+          "description": "Rule name or id."
+        },
+        "state": {
+          "name": "State",
+          "description": "Switch on or off."
+        }
+      }
+    },
+    "delete_rule": {
+      "name": "Delete rule",
+      "description": "Delete a rule instance from the hub.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Hub",
+          "description": "Hub."
+        },
+        "rule": {
+          "name": "Rule",
+          "description": "Rule name or id."
+        },
+        "confirm": {
+          "name": "Confirm",
+          "description": "Must be true."
+        }
+      }
+    },
+    "deploy_custom_rule": {
+      "name": "Deploy custom rule",
+      "description": "Install or upgrade a Python custom rule on the hub. Existing instances are recreated with their settings.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Hub",
+          "description": "Hub."
+        },
+        "source": {
+          "name": "Source",
+          "description": "Rule source code."
+        },
+        "file": {
+          "name": "File",
+          "description": "Path to a .py file (must be in allowlist_external_dirs)."
+        },
+        "preserve_instances": {
+          "name": "Preserve instances",
+          "description": "Recreate existing instances after install."
+        },
+        "turn_on": {
+          "name": "Turn on",
+          "description": "Turn recreated instances on."
+        },
+        "instance": {
+          "name": "New instance",
+          "description": "Config for one new instance (inputs/outputs/extras/name)."
+        }
+      }
+    },
+    "get_rule_log": {
+      "name": "Get rule log",
+      "description": "Read the hub rule log (UTC times).",
+      "fields": {
+        "config_entry_id": {
+          "name": "Hub",
+          "description": "Hub."
+        },
+        "rule_type": {
+          "name": "Rule type",
+          "description": "Optional rule type filter."
+        }
+      }
+    },
+    "get_rule_proposals": {
+      "name": "Get rule proposals",
+      "description": "Ask the hub which rules it suggests for devices.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Hub",
+          "description": "Hub."
+        },
+        "entity_ids": {
+          "name": "Entities",
+          "description": "Cozify entities."
+        },
+        "device_ids": {
+          "name": "Device ids",
+          "description": "Cozify device ids."
+        },
+        "room": {
+          "name": "Room",
+          "description": "Room id."
+        },
+        "max": {
+          "name": "Maximum",
+          "description": "Maximum proposals."
+        }
+      }
+    },
+    "create_rule_from_proposal": {
+      "name": "Create rule from proposal",
+      "description": "Create a hub rule from a proposal returned by get_rule_proposals.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Hub",
+          "description": "Hub."
+        },
+        "proposal": {
+          "name": "Proposal",
+          "description": "A proposal object."
+        },
+        "name": {
+          "name": "Name",
+          "description": "Optional new rule name."
+        }
+      }
+    },
+    "suggest_workload_split": {
+      "name": "Suggest workload split",
+      "description": "Analyse automations and recommend which should run on the hub, in Home Assistant, or split.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Hub",
+          "description": "Hub."
+        },
+        "notify": {
+          "name": "Notify",
+          "description": "Also create a persistent notification."
+        }
+      }
+    },
+    "send_command": {
+      "name": "Send raw command",
+      "description": "Send raw device commands as documented in the Cozify API (PUT /devices/command).",
+      "fields": {
+        "config_entry_id": {
+          "name": "Hub",
+          "description": "Hub."
+        },
+        "commands": {
+          "name": "Commands",
+          "description": "List of command objects."
+        }
+      }
+    }
+  },
+  "device_automation": {
+    "trigger_type": {
+      "scene_activated": "Hub scene \"{subtype}\" switched on",
+      "scene_deactivated": "Hub scene \"{subtype}\" switched off",
+      "rule_enabled": "Hub rule \"{subtype}\" enabled",
+      "rule_disabled": "Hub rule \"{subtype}\" disabled"
     }
   }
 }

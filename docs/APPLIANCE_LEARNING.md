@@ -83,6 +83,7 @@ These work while appliance learning runs; otherwise they say so. Each takes an o
 | `cozify.label_cycle` | Names an appliance event: `cycle_id`, `name`, `category`. |
 | `cozify.ignore_cycle` | Leaves an event out of the learning: `cycle_id`. |
 | `cozify.learn_from_history` | Finds events in the readings Home Assistant has already recorded: `days`, optional `phase_entities` and `entry_id`. |
+| `cozify.export_signatures` | Makes a file of what may be shared about your learned appliances (type, brand and model if you wrote them, rounded numbers) for a pull request to the Cozify repository, and a preview. Nothing is sent. See [SHARED_LIBRARY.md](SHARED_LIBRARY.md). |
 | `cozify.export_cycles` | Returns the learned events as a response, for checking or for a problem report: optional `days`, `offset`, `limit`. |
 
 ## Setting it up
@@ -127,6 +128,8 @@ Appliance learning entries of a Cozify HAN or of a meter behind a hub, made by t
 | **Devices that give hints (switches, plugs, sensors)** | none | Entities whose changes help to name the events that happen at the same time. |
 | **Use devices around the house automatically (switches, plugs, chargers, heat pumps, temperatures)** | on | Power sensors are subtracted from the readings and name events directly; switches, heat pumps and temperatures become hints. The meter's own sensors are never used. |
 | **Devices to leave out** | none | Entities the automatic hints must not use, for example a second whole-house meter. |
+| **Use the shared appliance library (optional)** | off | Read the library of appliance signatures that other homes have contributed from the Cozify repository on GitHub, about once a day, once Cozify has published one. Nothing about your home is sent; the file is only downloaded. Its entries are used after the built-in library and never replace it. |
+| **Your own AI service (optional)** | off | An AI Task of Home Assistant that helps to understand the appliances you describe under *Tell about an appliance*. Only what you write about an appliance (name, brand and model, description) is sent to it, once, when you save the description; the answer (the kind, the time of day and how long it runs) is checked and only fills what the word list did not understand. Nothing else is sent: no readings, no room names, no addresses. With a cloud service the words leave your home. Clear the field to switch it off. |
 
 **Rooms**
 
@@ -138,7 +141,9 @@ Appliance learning entries of a Cozify HAN or of a meter behind a hub, made by t
 
 **Household**: **How the home is heated**, **What the home has** and **Brand and model**, the same questions as at setup.
 
-**Tell about an appliance**: **Name**, **Brand and model** and **Description** in your own words. The learning uses what it understands to name the appliance. Writing the same name again changes the description; only the name removes it.
+**Tell about an appliance**: **Name**, **Brand and model** and **Description** in your own words. The learning uses what it understands to name the appliance. Writing the same name again changes the description; only the name removes it. With **Your own AI service (optional)** set under *Devices that help*, the words are also sent to that AI Task once when you save (see there); without it nothing leaves Home Assistant.
+
+**Entity names**: *English* (the default) or the language of Home Assistant; entity ids are English either way. Only in another meter's learning entry: on a Cozify HAN or a Cozify HUB the learning's entities follow that entry's own **Entity names** setting.
 
 **Report a problem**: **What is it about?**, **When did it happen?**, **What happened?** and **Include the names of my appliances**. The next page gives a finished mail to Cozify support and a report file; nothing is sent from Home Assistant.
 
@@ -219,7 +224,7 @@ data:
 2. An on-step is paired with the off-step that undoes it. A three-phase load that starts one phase at a time is recognised as one cycle.
 3. The cycle (power per phase, reactive power if the meter has it, duration) is compared with the signature library. Personal signatures (learned from your labels) beat the generic seed.
 4. A confident match is labelled automatically, otherwise the event goes to the unknown list.
-5. Everything is stored in a local SQLite file in the Home Assistant `.storage` folder. Nothing leaves the machine.
+5. Everything is stored in a local SQLite file in the Home Assistant `.storage` folder. Nothing leaves the machine, except the words of a description when you have picked an AI Task of your own (see *Your own AI service*).
 
 The seed library (`nilm/library/seed.json`) is **generic starting points, not measured data**.
 
@@ -247,12 +252,15 @@ The model is a small random forest saved as JSON and evaluated in plain Python o
 
 ## Shared library
 
-A design for sharing learned signatures between homes, features only: [SHARED_LIBRARY.md](SHARED_LIBRARY.md).
-Not implemented yet.
+Signatures other homes have contributed can be read into the learning, after the built-in library and never
+replacing it: [SHARED_LIBRARY.md](SHARED_LIBRARY.md). The switch **Use the shared appliance library (optional)** is
+off by default, and nothing is requested from the network until Cozify has published a library. You can also contribute your own with the action `cozify.export_signatures`, which only makes a file for you to read and attach to a pull request.
 
 ## Naming events from a dashboard
 
 Pick the event in *Event To Name*, check or write the name in *Appliance Name*, choose a *Category* and press *Name Event* (or *Ignore Event*). The ready-made dashboard shows these on the *Appliances* tab. Give the same name to the same appliance even if the power differs.
+
+Optionally say what kind of appliance it is: *Event Type* (washing machine, tumble dryer, dishwasher, oven, hob, microwave oven, refrigerator, freezer, coffee machine, kettle, toaster, sauna heater, EV charger, air heat pump, water heater, floor heating, electric heater, TV, computer, vacuum cleaner or other), or type your own in *Event Other Type*, and its make and model in *Event Make* and *Event Model*. A type, when given, decides the group (the icon) of the appliance; *Appliance Category* keeps its eight groups and is used when no type is given. The same fields are on the appliance you pick under *Appliance To Change* (*Appliance Type*, *Appliance Make*, *Appliance Model*, *Appliance Other Type*), where an appliance seen in its own temperature (a fridge or freezer) can also be renamed. Make, model and type stay in this installation and are kept with the descriptions under *Configure → Tell about an appliance*; nothing is sent anywhere.
 
 
 ## Knowledge is data, not code

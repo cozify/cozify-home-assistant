@@ -46,7 +46,10 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity import entity_sources
 
 from .common import device_entry_ids, release_device
-from .const import DOMAIN, KIND, KIND_HAN, KIND_HUB, MOVED_FROM, OLD_HAN_DOMAIN, OLD_HUB_DOMAIN, TAKEOVER
+from .const import (
+    DOMAIN, ENTITY_NAMES, KIND, KIND_HAN, KIND_HUB, MOVED_FROM, NAMES_ENGLISH, NAMES_LANGUAGE, OLD_HAN_DOMAIN,
+    OLD_HUB_DOMAIN, TAKEOVER,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -141,8 +144,9 @@ def import_entry(old: ConfigEntry) -> tuple[dict, dict]:
         options = {k: v for k, v in options.items() if k not in HAN_DROPPED_OPTIONS}
         if isinstance(old.options.get("update_interval"), (int, float)) and old.options.get("appliance_learning"):
             options[HISTORY_STEP] = old.options["update_interval"]     # its history was recorded at this pace
-        if old.minor_version < 2:
-            options.setdefault("entity_names", "english")       # entries made before 1.1.1 keep English names
+        # An entry keeps the names it had: English before 1.1.1, the language of Home Assistant from 1.1.1 on,
+        # unless the user chose. The new default (English) is only for entries made here.
+        options.setdefault(ENTITY_NAMES, NAMES_ENGLISH if old.minor_version < 2 else NAMES_LANGUAGE)
         data[LEARNING_OPTIONS_TAKEN] = True     # the learning's options came with them (energy/takeover.py)
     else:
         if old.version == 1:     # 0.0.x: a local connection with a configurable port
