@@ -635,3 +635,19 @@ async def test_a_hub_s_second_meter_as_the_main_meter_starts_once(hass, hub_api,
     assert layer.roles(hass) == {"hub_dev-a": "group", "hub_dev-b": "main"}
     assert layer.get(hass, "hub_dev-a").runtime_data.role == "group"
     assert layer.get(hass, "hub_dev-b").runtime_data.role == "main"
+
+
+async def test_a_han_read_through_a_hub_does_not_learn_when_a_han_entry_reads_it_directly(hass, mock_han, hub_api,  # noqa: F811
+                                                                                          tmp_path):
+    from .hub.test_han_link import HAN_READER
+    mock_han()
+    han = await setup_han(hass, {"prefer_sse": False}, tmp_path)
+    hub = await _hub(hass, hub_api)
+    reader = layer.Learning(hub, "hub_dev-han", {}, None, "HAN", "han", "dev-han")
+    hub.runtime_data.data["devices"]["dev-han"] = {**HAN_READER, "uuid": "not-the-entry"}
+    assert layer._default_off(hass, reader) is True and reader.auto_off is False
+    reader.auto_off = True
+    assert reader.enabled is False
+    # the user can still switch it on
+    assert layer.Learning.enabled.fget(type("L", (), {"options": {"learning": True}, "auto_off": True})()) is True
+    assert layer.get(hass, han.entry_id).enabled is True
