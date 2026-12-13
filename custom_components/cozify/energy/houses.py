@@ -23,12 +23,14 @@ def all_areas(hass: HomeAssistant) -> dict[str, str]:
 
 def _learnings(hass: HomeAssistant) -> list:
     """Every learning meter: those set up, and appliance learning entries not (yet) loaded."""
-    from .learning import energy_learning, registered
+    from .learning import ROLE_DUPLICATE, energy_learning, registered, role_of
     found = registered(hass)
     keys = {learning.key for learning in found}
-    return found + [energy_learning(e) for e in hass.config_entries.async_entries(DOMAIN)
-                    if e.data.get("kind") == "energy" and e.data.get("source", "entities") == "entities"
-                    and e.entry_id not in keys]
+    every = found + [energy_learning(e) for e in hass.config_entries.async_entries(DOMAIN)
+                     if e.data.get("kind") == "energy" and e.data.get("source", "entities") == "entities"
+                     and e.entry_id not in keys]
+    # a meter that does not learn, or only reads the same connection again, follows no rooms: it needs none
+    return [e for e in every if e.enabled and role_of(hass, e.key) != ROLE_DUPLICATE]
 
 
 def _claims(hass: HomeAssistant) -> dict[str, list]:

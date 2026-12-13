@@ -84,6 +84,22 @@ async def test_meters_that_follow_every_room_are_listed_only_with_several_meters
     assert meters_without_rooms(hass) == []
 
 
+async def test_a_meter_that_does_not_learn_or_only_duplicates_needs_no_rooms(hass, mock_meter):
+    from custom_components.cozify.energy.houses import meters_without_rooms
+    mock_meter()
+    (sauna,) = _areas(hass, "Sauna")
+    MockConfigEntry(domain=DOMAIN, title="Main meter", data=METER_DATA, entry_id="a",
+                    options={"appliance_learning": True, "appliance_areas": [sauna]}).add_to_hass(hass)
+    off = MockConfigEntry(domain=DOMAIN, title="Off meter", data=METER_DATA, entry_id="b",
+                          options={"learning": False})
+    off.add_to_hass(hass)
+    assert meters_without_rooms(hass) == []                 # it does not learn: no rooms to choose
+    hass.config_entries.async_update_entry(off, options={"learning": True, "learning_role": "duplicate"})
+    assert meters_without_rooms(hass) == []                 # it reads the same connection again
+    hass.config_entries.async_update_entry(off, options={"learning": True})
+    assert meters_without_rooms(hass) == ["Off meter"]      # a learning group circuit does
+
+
 async def test_the_rooms_on_the_floor_of_the_meter_are_suggested(hass):
     from homeassistant.helpers import device_registry as dr, floor_registry as fr
     from custom_components.cozify.energy.houses import _own_floor_areas
