@@ -646,6 +646,11 @@ async def test_a_han_read_through_a_hub_does_not_learn_unless_the_user_switches_
     reader = layer.Learning(hub, "hub_dev-han", {}, None, "HAN", "han", "dev-han")
     hub.runtime_data.data["devices"]["dev-han"] = {**HAN_READER, "uuid": "not-the-entry"}
     assert layer._default_off(hass, reader) is True and reader.auto_off is False
+    # a HAN paired to the hub as a plain meter (no reader type) is found by its serial number
+    hub.runtime_data.data["devices"]["dev-han"] = {"name": "Cozify HAN (SN-A01-0638)", "type": "METER"}
+    assert layer._default_off(hass, reader) is True
+    hub.runtime_data.data["devices"]["dev-han"] = {"name": "Garage 3-phase meter", "type": "METER"}
+    assert layer._default_off(hass, reader) is False
     reader.auto_off = True
     assert reader.enabled is False
     # the user can still switch it on

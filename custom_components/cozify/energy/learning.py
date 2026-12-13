@@ -348,10 +348,10 @@ def _default_off(hass: HomeAssistant, learning: Learning) -> bool:
     switch the hub's reading on). (A second Cozify HAN
     is a group circuit by default; one that shows the same consumption is given the role Duplicate.)"""
     if learning.host.data.get(KIND) == KIND_HUB:
-        from ..hub.han_link import HAN_READER
+        from ..hub.han_link import HAN_READER, han_serial
         devices = ((getattr(learning.host.runtime_data, "data", None) or {}).get("devices") or {})
         device = devices.get(learning.device_id) or {}
-        return device.get("type") == HAN_READER
+        return device.get("type") == HAN_READER or han_serial(device) is not None
     return False
 
 
