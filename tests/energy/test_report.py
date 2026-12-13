@@ -9,6 +9,7 @@ from urllib.parse import parse_qs, urlparse
 
 from homeassistant.data_entry_flow import FlowResultType
 
+from custom_components.cozify.energy import library_sync as sync
 from custom_components.cozify.energy import report
 from custom_components.cozify.energy.const import DOMAIN
 from custom_components.cozify.energy.nilm.signatures import Cycle
@@ -208,9 +209,9 @@ async def test_the_shared_library_and_the_ai_task_are_in_the_report_without_name
     made = await report.async_build(hass, entry, "appliances", "day", "x", False)
     data = made["report"]["data"]
     assert data["shared_library"]["state"] == "dormant" and data["shared_library"]["configured"] is False
-    assert data["shared_library"]["pull_on"] is False and data["shared_library"]["entries"] == 0
+    assert data["shared_library"]["pull_on"] is False and data["shared_library"]["entries"] == len(sync.shipped_entries())
     assert "ai_task_entity" not in data["options"]
-    assert "Shared library: read off, 0 entries in use, dormant, no repository set" in report.summary(made["report"])
+    assert f"Shared library: read off, {len(sync.shipped_entries())} entries in use, dormant, no repository set" in report.summary(made["report"])
     # without the library (nothing loaded) the report just leaves it out
     hass.data[DOMAIN].pop(library_sync.KEY)
     gone = await report.async_build(hass, entry, "appliances", "day", "x", False)

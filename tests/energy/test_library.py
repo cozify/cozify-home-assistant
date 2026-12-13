@@ -91,8 +91,9 @@ def test_candidate_goes_through_the_same_check():
     assert core.label({"type": "tv", "phases": 1, "power_w": [100], "n": 5}).startswith("(tv)")
 
 
-def test_the_shipped_file_is_valid_and_empty_for_now():
-    assert sync.shipped_entries() == []
+def test_the_shipped_file_is_valid_and_holds_only_approved_entries():
+    shipped = sync.shipped_entries()
+    assert shipped and all(i.get("approved") is True for i in shipped)
     with patch.object(sync.LIB_DIR.__class__, "read_bytes", side_effect=OSError):
         assert sync.shipped_entries() == []
 
@@ -176,8 +177,9 @@ async def test_turning_it_off_goes_back_to_the_shipped_file(hass, aioclient_mock
     hass.config_entries.async_update_entry(entry, options={sync.SHARED_LIBRARY: False})
     await hass.async_block_till_done()
     lib = sync.current(hass)
-    assert lib.entries == []                                # the pulled copy is not used
-    assert not [s for s in entry.runtime_data.nilm.engine.library.sigs if s.source == "community"]
+    assert lib.entries == sync.shipped_entries()            # the pulled copy is not used, the shipped one is
+    shared = [s for s in entry.runtime_data.nilm.engine.library.sigs if s.source == "community"]
+    assert len(shared) == len(sync.shipped_entries())
 
 
 async def test_the_timer_pulls_and_unload_stops_it(hass, aioclient_mock, repo):
@@ -194,3 +196,29 @@ async def test_the_timer_pulls_and_unload_stops_it(hass, aioclient_mock, repo):
     assert sync.current(hass) is None and lib._unsub == []
     sync.release_library(hass, "nothing")               # nothing to release: quiet
     assert sync.community_entries(hass) == []
+
+
+def test_the_shipped_library_is_valid_and_its_approved_entries_carry_no_personal_data():
+    from custom_components.cozify.energy import library_core as core
+    from custom_components.cozify.energy.library_sync import LIB_DIR
+    items = core.decode((LIB_DIR / "community.json").read_bytes())
+    assert items is not None and items
+    assert all(set(i) <= core.FIELDS for i in items)
+
+
+def test_a_contribution_can_never_call_itself_approved():
+    from custom_components.cozify.energy import library_core as core
+    item = {"type": "toaster", "phases": 1, "power_w": [1450], "duration_min": [0, 5], "n": 6, "meter": "phases"}
+    assert core.validate_item(item) is not None
+    assert core.validate_item({**item, "approved": True}) is None                 # a contribution: refused
+    assert core.validate_item({**item, "approved": True}, approved=True)["approved"] is True   # a library file: kept
+    assert core.validate_item({**item, "approved": False}, approved=True) is None
+
+
+def test_an_approved_entry_is_trusted_more_than_a_community_one():
+    from custom_components.cozify.energy import library_core as core
+    from custom_components.cozify.energy.nilm.signatures import community_signature
+    item = {"type": "toaster", "phases": 1, "power_w": [1450], "duration_min": [0, 5], "n": 6, "meter": "phases"}
+    plain = community_signature(core.validate_item(item), [])
+    approved = community_signature(core.validate_item({**item, "approved": True}, approved=True), [])
+    assert approved.confidence > plain.confidence and approved.power_tol < plain.power_tol

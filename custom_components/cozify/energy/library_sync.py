@@ -58,7 +58,7 @@ class SharedLibrary:
         self.shipped = await self.hass.async_add_executor_job(shipped_entries)
         stored = await self._store.async_load()
         self.data = stored if isinstance(stored, dict) else {}
-        self.pulled = core.validate({"schema": core.SCHEMA, "signatures": self.data.get("signatures")}) or []
+        self.pulled = core.validate({"schema": core.SCHEMA, "signatures": self.data.get("signatures")}, approved=True) or []
         self.refresh()
 
     def wanted(self) -> bool:

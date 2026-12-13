@@ -1,4 +1,85 @@
 {
   "schema": 1,
-  "signatures": []
+  "signatures": [
+    {
+      "type": "sauna_heater",
+      "brand": "Harvia",
+      "model": "Kivi PI70",
+      "phases": 3,
+      "power_w": [
+        2300,
+        2250,
+        2250
+      ],
+      "duration_min": [
+        0,
+        5
+      ],
+      "n": 275,
+      "meter": "phases",
+      "approved": true
+    },
+    {
+      "type": "coffee_machine",
+      "brand": "Jura",
+      "model": "E8",
+      "phases": 1,
+      "power_w": [
+        1500
+      ],
+      "duration_min": [
+        0,
+        0
+      ],
+      "n": 18,
+      "meter": "phases",
+      "approved": true
+    },
+    {
+      "type": "toaster",
+      "phases": 1,
+      "power_w": [
+        1450
+      ],
+      "duration_min": [
+        0,
+        5
+      ],
+      "n": 13,
+      "meter": "phases",
+      "approved": true
+    },
+    {
+      "type": "dishwasher",
+      "brand": "Miele",
+      "model": "G 6995 SCVi XXL",
+      "phases": 1,
+      "power_w": [
+        1900
+      ],
+      "duration_min": [
+        0,
+        15
+      ],
+      "n": 12,
+      "meter": "phases",
+      "approved": true
+    },
+    {
+      "type": "washing_machine",
+      "brand": "Miele",
+      "model": "WMH 121 WPS",
+      "phases": 1,
+      "power_w": [
+        2150
+      ],
+      "duration_min": [
+        0,
+        5
+      ],
+      "n": 6,
+      "meter": "phases",
+      "approved": true
+    }
+  ]
 }

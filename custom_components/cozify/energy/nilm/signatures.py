@@ -121,8 +121,9 @@ def community_signature(item: dict, seeds: list["Signature"]) -> "Signature":
     return Signature(
         id=f"community:{key}", name=base.name if base else item["type"].replace("_", " ").capitalize(),
         category=base.category if base else TYPES[item["type"]], phases=item["phases"], power_w=total,
-        power_tol=0.2, dur_min_s=lo * 30.0, dur_max_s=max(hi * 120.0, lo * 180.0, 600.0), source="community",
-        confidence=0.4, n=item["n"], split=[w / total for w in watts] if len(watts) == 3 else None,
+        power_tol=0.15 if item.get("approved") else 0.2, dur_min_s=lo * 30.0,
+        dur_max_s=max(hi * 120.0, lo * 180.0, 600.0), source="community",
+        confidence=0.55 if item.get("approved") else 0.4, n=item["n"], split=[w / total for w in watts] if len(watts) == 3 else None,
         q_ratio=item.get("reactive_ratio"), kind=kind, model=who, sorted_split=len(watts) == 3)
 
 

@@ -34,7 +34,7 @@ POWER_STEP = 50                 # W: the power per phase is rounded to this
 POWER_RANGE = (50, 30000)
 MAX_MINUTES = 1440
 METERS = ("phases", "total")
-FIELDS = {"type", "brand", "model", "phases", "power_w", "reactive_ratio", "duration_min", "n", "meter"}
+FIELDS = {"type", "brand", "model", "phases", "power_w", "reactive_ratio", "duration_min", "n", "meter", "approved"}
 REQUIRED = {"type", "phases", "power_w", "duration_min", "n", "meter"}
 
 _TEXT = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 \-_./+]*$")
@@ -70,9 +70,13 @@ def round_power(watts: float) -> int:
     return int(round(watts / POWER_STEP)) * POWER_STEP
 
 
-def validate_item(item: Any) -> dict | None:
-    """One signature, checked key by key and in its rounded form; None when anything is outside the shape."""
+def validate_item(item: Any, approved: bool = False) -> dict | None:
+    """One signature, checked key by key and in its rounded form; None when anything is outside the shape.
+    `approved` (Cozify checked this entry itself: it is a fact, no number of homes needed) is only taken from a
+    library file, never from a contribution."""
     if not isinstance(item, dict) or set(item) - FIELDS or REQUIRED - set(item):
+        return None
+    if "approved" in item and (not approved or item["approved"] is not True):
         return None
     kind = item["type"]
     if not isinstance(kind, str) or kind not in TYPES or kind == "other":
@@ -104,6 +108,8 @@ def validate_item(item: Any) -> dict | None:
             out[key] = text
     if "model" in out and "brand" not in out:
         return None                                     # a model alone is not a make
+    if "approved" in item:
+        out["approved"] = True
     if "reactive_ratio" in item:
         ratio = item["reactive_ratio"]
         if not _number(ratio) or not 0 <= ratio <= 2:
@@ -112,7 +118,7 @@ def validate_item(item: Any) -> dict | None:
     return out
 
 
-def validate(data: Any) -> list[dict] | None:
+def validate(data: Any, approved: bool = False) -> list[dict] | None:
     """The entries of a library file or of a contribution; None when the file is not acceptable. One entry
     that is wrong makes the whole file wrong: a file is taken as it is or not at all."""
     if not isinstance(data, dict) or data.get("schema") != SCHEMA:
@@ -122,7 +128,7 @@ def validate(data: Any) -> list[dict] | None:
         return None
     out = []
     for item in items:
-        checked = validate_item(item)
+        checked = validate_item(item, approved)
         if checked is None:
             return None
         out.append(checked)
@@ -134,7 +140,7 @@ def decode(body: bytes) -> list[dict] | None:
     if not isinstance(body, (bytes, bytearray)) or len(body) > MAX_BYTES:
         return None
     try:
-        return validate(json.loads(bytes(body).decode("utf-8")))
+        return validate(json.loads(bytes(body).decode("utf-8")), approved=True)       # a library file, not a contribution
     except (ValueError, UnicodeDecodeError, RecursionError):
         return None
 
