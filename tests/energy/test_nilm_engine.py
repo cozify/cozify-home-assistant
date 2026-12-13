@@ -44,9 +44,9 @@ def test_three_phase_sauna_is_recognised(eng):
 
 
 def test_three_phase_sauna_is_recognised_in_a_home_with_a_sauna_only(eng):
-    eng.library.skip = {"ev_charger_3ph", "water_heater_3ph"}      # the household has neither
+    eng.library.skip = {x.id for x in eng.library.sigs if x.kind == "ev"} | {"water_heater_3ph"}   # neither is in the household
     res = run(eng, [(300, (200, 200, 200)), (3600, (2500, 2500, 2500)), (300, (200, 200, 200))])
-    assert res[0].label == "Bastuaggregat"
+    assert res[0].label.startswith("Bastuaggregat")
 
 
 def test_small_noise_does_not_create_events(eng):
@@ -92,3 +92,15 @@ def test_ev_charger_is_masked_automatically(eng):
     res = run(eng, [(300, (200, 100, 100)), (7200, (2900, 2900, 2900)), (300, (200, 100, 100))])
     assert res[0].label is not None
     assert eng.store.count("masked") == 1
+
+
+def test_a_three_phase_32a_charge_in_one_price_slot_is_an_ev_charge(eng):
+    """Charging optimised to the spot price runs in slots of 15 minutes: one slot is enough to know it."""
+    res = run(eng, [(300, (200, 200, 200)), (900, (7500, 7500, 7500)), (300, (200, 200, 200))])
+    assert res[0].label is not None and "32 A" in res[0].label
+
+
+def test_a_11_kw_load_is_asked_about_not_guessed_because_a_10_5_kw_sauna_looks_the_same(eng):
+    res = run(eng, [(300, (200, 200, 200)), (3600, (3800, 3800, 3800)), (300, (200, 200, 200))])
+    names = [s.name for s, _ in res[0].alternatives]
+    assert res[0].label is None and any("16 A" in n for n in names) and any("10.5" in n for n in names)
