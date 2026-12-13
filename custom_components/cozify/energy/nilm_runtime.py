@@ -130,6 +130,8 @@ COOL_WORDS = re.compile(r"fridge|freezer|kylskåp|kyl/frys|\bkyl(en)?\b|\bfrys(e
 THERMAL_EVERY_S = 600   # how often the temperature series of fridges and freezers are read again
 CHOICES = 3             # one-tap names offered for an unknown event
 LIST_MIN_W = 300            # unknown events smaller than this are counted, not listed for naming
+NOTIFY_SAME_H = 6       # one "unknown appliance" event per kind of load in this many hours
+NOTIFY_MAX_H = 4        # and at most this many in one hour, whatever they are
 NAME_SUFFIXES = (" charging power", " power", " effekt", " teho", " current power")
 
 def _now() -> float:
@@ -229,6 +231,7 @@ class NilmRuntime:
         # name earlier unknown cycles that match the user's own signatures
         self.engine.reclassify()
         self.last: dict | None = None
+        self._told: list[tuple[float, int, float]] = []    # (time, phases, power) of the unknown events announced
         self.listeners: list = []     # sensors to refresh
         self._unsub: list = []
         self._replaying = False
@@ -424,6 +427,9 @@ class NilmRuntime:
         opts = self.entry.options
         from .houses import excluded_areas
         exclude_areas = excluded_areas(self.hass, self.entry)
+        # With rooms chosen, only the devices in those rooms are followed. A device or a helper sensor with no
+        # room at all (a plug or a heat pump in another home) never feeds this home's learning.
+        strict_home = bool(opts.get("appliance_areas"))
         exclude = set(opts.get("appliance_exclude_entities") or []) | set(opts.get("appliance_mask_entities") or [])
         ents, devs, areas = er.async_get(self.hass), dr.async_get(self.hass), ar.async_get(self.hass)
         picked: list[str] = []
@@ -466,6 +472,8 @@ class NilmRuntime:
             area_id = e.area_id or (dev.area_id if dev else None)
             if area_id in exclude_areas:
                 continue
+            if strict_home and area_id is None:
+                continue        # rooms are chosen: a reading without a room may belong to another home
             if HAN_DEVICE.search(e.entity_id) or (dev and any(
                     HAN_DEVICE.search(x or "") for x in (dev.name, dev.name_by_user, _model(dev)))):
                 continue
@@ -1294,6 +1302,21 @@ class NilmRuntime:
             self.naming["type"] = guess_type(choices[index])
         return await self.async_label_picked()
 
+    def _announce_unknown(self, payload: dict) -> bool:
+        """Whether an unknown event is worth a message: not a small load, not the same kind of load again within
+        a few hours, and never a flood. The event stays in the list to be named; only the announcement is held back."""
+        if payload["power_w"] < LIST_MIN_W:
+            return False
+        now = _now()
+        self._told = [t for t in self._told if now - t[0] < NOTIFY_SAME_H * 3600]
+        w = payload["power_w"]
+        if any(t[1] == payload["phases"] and abs(t[2] - w) <= 0.2 * max(t[2], w) for t in self._told):
+            return False
+        if sum(1 for t in self._told if now - t[0] < 3600) >= NOTIFY_MAX_H:
+            return False
+        self._told.append((now, payload["phases"], w))
+        return True
+
     async def async_ignore_picked(self) -> None:
         cid = self.naming.get("cycle_id")
         if cid is None or self.unknown_event(cid) is None:
@@ -1366,7 +1389,8 @@ class NilmRuntime:
                                         "power_w": round(res.cycle.total_w)}
             self.last = payload
             known = res.status in ("auto", "labelled")
-            self.hass.bus.async_fire(EVENT_DETECTED if known else EVENT_UNKNOWN, payload)
+            if known or self._announce_unknown(payload):
+                self.hass.bus.async_fire(EVENT_DETECTED if known else EVENT_UNKNOWN, payload)
         if results or self._energy_day != dt_util.now().date().isoformat():
             await self.hass.async_add_executor_job(self.refresh_energy)
         if results or _now() - self._stats_at > 60:

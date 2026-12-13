@@ -42,3 +42,36 @@ async def test_two_meters_learn_each_in_a_database_of_its_own(hass, mock_meter, 
     await hass.async_block_till_done()
     assert first.runtime_data.nilm is not None and first.runtime_data.nilm.store.path == first_db
     assert os.path.basename(first_db) != os.path.basename(second_db)
+
+
+async def test_with_rooms_chosen_only_devices_in_those_rooms_are_followed(hass, mock_meter, tmp_path):
+    """A reading with no room (a plug or a helper sensor of another home) never feeds this home's learning."""
+    from homeassistant.helpers import area_registry as ar, entity_registry as er
+
+    mock_meter()
+    home = ar.async_get(hass).async_create("Home kitchen")
+    reg = er.async_get(hass)
+    mine = reg.async_get_or_create("sensor", "shelly", "plug-a", suggested_object_id="home_power",
+                                   original_device_class="power")
+    reg.async_update_entity(mine.entity_id, area_id=home.id)
+    no_room = reg.async_get_or_create("sensor", "template", "tpl-b", suggested_object_id="other_house_power",
+                                      original_device_class="power")
+    for e in (mine, no_room):
+        hass.states.async_set(e.entity_id, "500", {"unit_of_measurement": "W", "device_class": "power"})
+    entry = await _setup(hass, {"appliance_learning": True, "appliance_areas": [home.id]}, tmp_path)
+    rt = entry.runtime_data.nilm
+    assert mine.entity_id in rt.meters.meters and no_room.entity_id not in rt.meters.meters
+
+
+async def test_the_same_kind_of_unknown_event_is_announced_once_in_a_while(hass, mock_meter, tmp_path):
+    """A thermostat load that cycles every minute is one message, not sixty."""
+    mock_meter()
+    entry = await _setup(hass, {"appliance_learning": True}, tmp_path)
+    rt = entry.runtime_data.nilm
+    ev = lambda w, ph=1: {"power_w": w, "phases": ph}        # noqa: E731
+    assert rt._announce_unknown(ev(1300)) is True
+    assert rt._announce_unknown(ev(1310)) is False           # the same load again
+    assert rt._announce_unknown(ev(250)) is False            # a small one is only counted
+    assert rt._announce_unknown(ev(1300, 3)) is True         # another phase count is another kind
+    assert rt._announce_unknown(ev(6000)) is True and rt._announce_unknown(ev(2200)) is True
+    assert rt._announce_unknown(ev(4000)) is False           # no more than four an hour
