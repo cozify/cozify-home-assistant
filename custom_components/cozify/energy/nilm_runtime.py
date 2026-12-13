@@ -425,6 +425,8 @@ class NilmRuntime:
     def _discover(self) -> list[str]:
         """Entities to follow automatically: power sensors, switches, climate, temperatures."""
         opts = self.entry.options
+        if self._is_duplicate():
+            return []           # the same connection again: compared with the main meter, no appliances of its own
         from .houses import excluded_areas
         exclude_areas = excluded_areas(self.hass, self.entry)
         # With rooms chosen, only the devices in those rooms are followed. A device or a helper sensor with no
@@ -1302,6 +1304,12 @@ class NilmRuntime:
             self.naming["type"] = guess_type(choices[index])
         return await self.async_label_picked()
 
+    def _is_duplicate(self) -> bool:
+        """This meter measures the same connection as the main meter: it adds no events and follows no devices."""
+        from .learning import ROLE_DUPLICATE
+        data = getattr(self.entry, "runtime_data", None)
+        return getattr(data, "role", None) == ROLE_DUPLICATE
+
     def _announce_unknown(self, payload: dict) -> bool:
         """Whether an unknown event is worth a message: not a small load, not the same kind of load again within
         a few hours, and never a flood. The event stays in the list to be named; only the announcement is held back."""
@@ -1389,7 +1397,7 @@ class NilmRuntime:
                                         "power_w": round(res.cycle.total_w)}
             self.last = payload
             known = res.status in ("auto", "labelled")
-            if known or self._announce_unknown(payload):
+            if not self._is_duplicate() and (known or self._announce_unknown(payload)):
                 self.hass.bus.async_fire(EVENT_DETECTED if known else EVENT_UNKNOWN, payload)
         if results or self._energy_day != dt_util.now().date().isoformat():
             await self.hass.async_add_executor_job(self.refresh_energy)

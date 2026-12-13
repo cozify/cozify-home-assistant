@@ -75,3 +75,19 @@ async def test_the_same_kind_of_unknown_event_is_announced_once_in_a_while(hass,
     assert rt._announce_unknown(ev(1300, 3)) is True         # another phase count is another kind
     assert rt._announce_unknown(ev(6000)) is True and rt._announce_unknown(ev(2200)) is True
     assert rt._announce_unknown(ev(4000)) is False           # no more than four an hour
+
+
+async def test_a_whole_connection_duplicate_follows_no_devices_and_announces_nothing(hass, mock_meter, tmp_path):
+    """A second meter on the same connection is a reference: no appliances of its own, no events."""
+    from homeassistant.helpers import entity_registry as er
+
+    mock_meter()
+    reg = er.async_get(hass)
+    plug = reg.async_get_or_create("sensor", "shelly", "plug-x", suggested_object_id="plug_power",
+                                   original_device_class="power")
+    hass.states.async_set(plug.entity_id, "500", {"unit_of_measurement": "W", "device_class": "power"})
+    entry = await _setup(hass, {"appliance_learning": True}, tmp_path)
+    rt = entry.runtime_data.nilm
+    assert rt._is_duplicate() is False and rt._discover()
+    rt.entry.runtime_data.role = "duplicate"
+    assert rt._is_duplicate() is True and rt._discover() == []
