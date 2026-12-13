@@ -587,7 +587,7 @@ async def test_a_han_that_learned_behind_the_hub_keeps_what_it_learned_when_adde
     reader = {**HAN_READER, "uuid": HAN_INFO["uuid"]}
     hub_api["get_devices"].return_value = {**DEVICES, "dev-han": reader}
     hub = MockConfigEntry(domain=DOMAIN, unique_id=HUB_ID, data=entry_data(), entry_id="hub_entry",
-                          options={"meters": {"dev-han": {"household_heating": "electric"}}})
+                          options={"meters": {"dev-han": {"household_heating": "electric", "learning": True}}})
     hub.add_to_hass(hass)
     await hass.config_entries.async_setup(hub.entry_id)
     await hass.async_block_till_done()
@@ -637,7 +637,7 @@ async def test_a_hub_s_second_meter_as_the_main_meter_starts_once(hass, hub_api,
     assert layer.get(hass, "hub_dev-b").runtime_data.role == "main"
 
 
-async def test_a_han_read_through_a_hub_does_not_learn_when_a_han_entry_reads_it_directly(hass, mock_han, hub_api,  # noqa: F811
+async def test_a_han_read_through_a_hub_does_not_learn_unless_the_user_switches_it_on(hass, mock_han, hub_api,  # noqa: F811
                                                                                           tmp_path):
     from .hub.test_han_link import HAN_READER
     mock_han()

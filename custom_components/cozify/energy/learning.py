@@ -344,13 +344,14 @@ def _module(platform: str):
 
 def _default_off(hass: HomeAssistant, learning: Learning) -> bool:
     """Whether a learning that the user has not switched on or off yet stays off, because the same consumption is
-    learned elsewhere: a HAN that a hub reads while a Cozify HAN entry reads it directly. (A second Cozify HAN
+    learned elsewhere: a HAN that a hub reads (the HAN is read directly by its own entry; the user can still
+    switch the hub's reading on). (A second Cozify HAN
     is a group circuit by default; one that shows the same consumption is given the role Duplicate.)"""
     if learning.host.data.get(KIND) == KIND_HUB:
         from ..hub.han_link import HAN_READER
         devices = ((getattr(learning.host.runtime_data, "data", None) or {}).get("devices") or {})
         device = devices.get(learning.device_id) or {}
-        return device.get("type") == HAN_READER and any(e.disabled_by is None for e in entries(hass, KIND_HAN))
+        return device.get("type") == HAN_READER
     return False
 
 
