@@ -606,7 +606,9 @@ async def test_a_han_that_learned_behind_the_hub_keeps_what_it_learned_when_adde
     assert layer.get(hass, "hub_dev-han") is None                    # the hub learns it no more
     learning = layer.get(hass, han.entry_id)
     assert _labels(learning) == [("Sauna",)]
-    assert han.options["household_heating"] == "electric" and "dev-han" not in hub.options.get("meters", {})
+    # the learned settings move; whether the hub's meter learns or is shown stays with the hub's meter
+    assert han.options["household_heating"] == "electric" and "learning" not in han.options
+    assert hub.options["meters"] == {"dev-han": {"learning": True}}
     reg = er.async_get(hass)
     device, = dr.async_entries_for_config_entry(dr.async_get(hass), han.entry_id)
     for suffix, entity_id in ids.items():
@@ -677,3 +679,48 @@ async def test_a_group_circuit_that_keeps_equal_to_the_main_meter_is_reported_as
     main.live.latest = (time.monotonic(), [100.0, 100.0, 100.0], None)         # they differ: no longer the same
     layer._twin_sample(hass, group, [900.0, 900.0, 900.0])
     assert ir.async_get(hass).async_get_issue("cozify", layer._twin_issue(group)) is None
+
+
+async def test_a_hub_meter_hidden_from_the_dashboard_stays_hidden_after_a_restart(hass, hub_api, mock_han, tmp_path):  # noqa: F811
+    mock_han()
+    await setup_han(hass, {"prefer_sse": False}, tmp_path)
+    hub = await _hub(hass, hub_api)
+    from homeassistant.helpers import entity_registry as er
+
+    reg = er.async_get(hass)
+    switch_id = reg.async_get_entity_id("switch", DOMAIN, "hub_dev-3em_nilm_show_in_dashboard")
+    await hass.services.async_call("switch", "turn_off", {"entity_id": switch_id}, blocking=True)
+    await hass.async_block_till_done()
+    assert hub.options["meters"]["dev-3em"]["show_in_dashboard"] is False
+    # another meter's setting changed afterwards, then the hub starts again
+    await _set_role(hass, hub, "group", enabled=True)
+    assert hub.options["meters"]["dev-3em"]["show_in_dashboard"] is False
+    assert await hass.config_entries.async_unload(hub.entry_id)
+    await hass.config_entries.async_setup(hub.entry_id)
+    await hass.async_block_till_done()
+    assert hub.options["meters"]["dev-3em"]["show_in_dashboard"] is False
+    assert hass.states.get(switch_id).state == "off"
+
+
+async def test_a_hidden_hub_meter_does_not_hide_or_stop_the_han_that_replaces_its_learning(
+        hass, mock_han, hub_api, tmp_path):  # noqa: F811
+    from homeassistant.const import CONF_HOST
+
+    from .hub.test_han_link import HAN_READER
+
+    hass.config.config_dir = str(tmp_path)
+    mock_han()
+    reader = {**HAN_READER, "uuid": HAN_INFO["uuid"]}
+    hub_api["get_devices"].return_value = {**DEVICES, "dev-han": reader}
+    hub = MockConfigEntry(domain=DOMAIN, unique_id=HUB_ID, data=entry_data(), entry_id="hub_entry",
+                          options={"meters": {"dev-han": {"show_in_dashboard": False, "learning": False}}})
+    hub.add_to_hass(hass)
+    await hass.config_entries.async_setup(hub.entry_id)
+    await hass.async_block_till_done()
+    han = MockConfigEntry(domain=DOMAIN, unique_id=HAN_INFO["uuid"], data={"kind": "han", CONF_HOST: HOST},
+                          entry_id="han_entry", options={"prefer_sse": False})
+    han.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(han.entry_id)
+    await hass.async_block_till_done()
+    assert "show_in_dashboard" not in han.options and "learning" not in han.options
+    assert hub.options["meters"]["dev-han"] == {"show_in_dashboard": False, "learning": False}
