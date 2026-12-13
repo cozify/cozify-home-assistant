@@ -1304,6 +1304,15 @@ class NilmRuntime:
             self.naming["type"] = guess_type(choices[index])
         return await self.async_label_picked()
 
+    def _plausible(self, cyc, alternatives: list[dict]) -> list[dict]:
+        """The guesses that can be true: with the chargers measured and none charging, no guess is a charger
+        (the Wallbox's own sensor already says so)."""
+        from .nilm.categories import guess_category
+        chargers = [m for m in self.meters.meters.values() if m.role == "charger"]
+        if not chargers or self.meters.charger_busy(cyc.start) or any(self.meters.running(m) for m in chargers):
+            return alternatives
+        return [a for a in alternatives if guess_category(a["name"] or "") != "ev"]
+
     def _is_duplicate(self) -> bool:
         """This meter measures the same connection as the main meter: it adds no events and follows no devices."""
         from .learning import ROLE_DUPLICATE
@@ -1386,7 +1395,8 @@ class NilmRuntime:
                 "phases": res.cycle.n_phases,
                 "label": res.label,
                 "score": round(res.score, 2),
-                "alternatives": [{"name": s.name, "score": round(v, 2)} for s, v in res.alternatives],
+                "alternatives": self._plausible(res.cycle, [{"name": s.name, "score": round(v, 2)}
+                                                            for s, v in res.alternatives]),
             }
             if res.status == "masked":
                 continue

@@ -1110,6 +1110,10 @@
       "title": "Lisää Cozify HAN {serial} suoraan",
       "description": "{hub} lukee Cozify HANia {serial}. Omana Cozify HANinaan lisättynä HAN antaa nopeammat ja tarkemmat lukemat suoraan verkostasi, ja sen laitteiden tunnistus toimii siinä. Se löytyy yleensä kohdasta Asetukset → Laitteet ja palvelut → Löydetyt; muuten lisää se kohdassa Lisää integraatio → Cozify → Cozify HAN sen IP-osoitteella. Kun se on lisätty, HUBin kopio piilotetaan ja tämä ilmoitus poistuu."
     },
+    "same_connection": {
+      "title": "Mittari mittaa samaa liittymää kuin toinen",
+      "description": "{meter} näyttää saman tehon kuin {main}, eri kuormilla, joten se mittaa luultavasti samaa liittymää. Avaa Määritä → mittarin {meter} laitteiden oppiminen ja valitse Koko liittymä uudelleen. Silloin se toimii vain vertailuna eikä tuo omia laitteita tai ilmoituksia."
+    },
     "meters_without_rooms": {
       "title": "Valitse kunkin mittarin huoneet",
       "description": "Kun mittareita on useita, jokainen seuraa laitteita kaikissa huoneissa: {meters}. Avaa Määritä → Huoneet kullekin mittarille ja valitse oman rakennuksensa huoneet, jotta yhden rakennuksen laite ei vaikuta toisen oppimiseen. Samassa kerroksessa olevat huoneet ehdotetaan."

@@ -66,6 +66,8 @@ class LearningData:
     live: LiveSource | None = None      # the meter's live readings
     # the main meter: group circuits not subtracted now because they have been silent (key -> since, wall clock)
     silent_groups: dict[str, float] = field(default_factory=dict)
+    twin_since: float | None = None     # a group circuit that reads the same as the main meter since (monotonic)
+    twin_levels: set = field(default_factory=set)
 
 
 class Learning:
@@ -355,6 +357,44 @@ def _default_off(hass: HomeAssistant, learning: Learning) -> bool:
     return False
 
 
+TWIN_MIN_W = 300.0              # readings below this say nothing: both meters idle
+TWIN_TOL = 0.05                 # the totals agree within this share
+TWIN_S = 1200.0                 # ... for this long, over at least TWIN_LEVELS different loads
+TWIN_LEVELS = 3
+
+
+def _twin_issue(learning: Learning) -> str:
+    return f"same_connection_{learning.key}"
+
+
+def _twin_sample(hass: HomeAssistant, learning: Learning, p: list[float]) -> None:
+    """A group circuit whose total keeps equal to the main meter's, through different loads, measures the same
+    connection: ask the user to give it the role "the whole connection again" (a reference, not a second learner)."""
+    from homeassistant.helpers import issue_registry as ir
+
+    data = learning.runtime_data
+    main = get(hass, next((k for k, r in roles(hass).items() if r == ROLE_MAIN), None))
+    if data is None:
+        return
+    if data.role != ROLE_GROUP or main is None or main is learning or main.live is None or main.live.latest is None:
+        ir.async_delete_issue(hass, DOMAIN, _twin_issue(learning))
+        return
+    now, (stamp, other, _q) = time.monotonic(), main.live.latest
+    mine, theirs = sum(p), sum(other)
+    if now - stamp > 30 or max(mine, theirs) < TWIN_MIN_W:
+        return
+    if abs(mine - theirs) > TWIN_TOL * max(mine, theirs):
+        data.twin_since, data.twin_levels = None, set()
+        ir.async_delete_issue(hass, DOMAIN, _twin_issue(learning))
+        return
+    data.twin_since = data.twin_since if data.twin_since is not None else now
+    data.twin_levels.add(round(mine / 200.0))
+    if now - data.twin_since >= TWIN_S and len(data.twin_levels) >= TWIN_LEVELS:
+        ir.async_create_issue(hass, DOMAIN, _twin_issue(learning), is_fixable=False,
+                              severity=ir.IssueSeverity.WARNING, translation_key="same_connection",
+                              translation_placeholders={"meter": learning.title, "main": main.title})
+
+
 # --- starting and stopping ------------------------------------------------------------------------
 
 async def async_start(hass: HomeAssistant, learning: Learning, meter: Meter | None = None) -> None:
@@ -383,7 +423,11 @@ async def async_start(hass: HomeAssistant, learning: Learning, meter: Meter | No
                 adjust = _subtract_groups(hass, learning.key) if role == ROLE_MAIN else None
                 if role == ROLE_MAIN:
                     rt.history_groups = lambda: _group_sensors(hass, learning.key)
-                live = LiveSource(hass, data.meter, rt.async_feed, adjust=adjust)
+                async def feed(p, q=None, _rt=rt, _learning=learning):
+                    await _rt.async_feed(p, q)
+                    _twin_sample(hass, _learning, p)
+
+                live = LiveSource(hass, data.meter, feed, adjust=adjust)
                 rt.live = data.live = live
                 live.start()
     adders = hass.data[DOMAIN].get(_ADDERS, {})

@@ -656,3 +656,24 @@ async def test_a_han_read_through_a_hub_does_not_learn_unless_the_user_switches_
     # the user can still switch it on
     assert layer.Learning.enabled.fget(type("L", (), {"options": {"learning": True}, "auto_off": True})()) is True
     assert layer.get(hass, han.entry_id).enabled is True
+
+
+async def test_a_group_circuit_that_keeps_equal_to_the_main_meter_is_reported_as_the_same_connection(
+        hass, mock_han, aioclient_mock, tmp_path):  # noqa: F811
+    from homeassistant.helpers import issue_registry as ir
+
+    mock_han()
+    first = await setup_han(hass, {"prefer_sse": False}, tmp_path)
+    second = await _second_han(hass, aioclient_mock)
+    main, group = layer.get(hass, first.entry_id), layer.get(hass, second.entry_id)
+    issue = ir.async_get(hass).async_get_issue("cozify", layer._twin_issue(group))
+    assert issue is None
+    now = time.monotonic()
+    for i, watts in enumerate((900, 1500, 2600, 900)):
+        main.live.latest = (time.monotonic(), [watts / 3] * 3, None)
+        group.runtime_data.twin_since = group.runtime_data.twin_since or now - layer.TWIN_S - 1
+        layer._twin_sample(hass, group, [watts / 3] * 3)
+    assert ir.async_get(hass).async_get_issue("cozify", layer._twin_issue(group)) is not None
+    main.live.latest = (time.monotonic(), [100.0, 100.0, 100.0], None)         # they differ: no longer the same
+    layer._twin_sample(hass, group, [900.0, 900.0, 900.0])
+    assert ir.async_get(hass).async_get_issue("cozify", layer._twin_issue(group)) is None

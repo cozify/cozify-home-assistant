@@ -91,3 +91,17 @@ async def test_a_whole_connection_duplicate_follows_no_devices_and_announces_not
     assert rt._is_duplicate() is False and rt._discover()
     rt.entry.runtime_data.role = "duplicate"
     assert rt._is_duplicate() is True and rt._discover() == []
+
+
+async def test_no_guess_is_a_charger_when_the_measured_chargers_are_idle(hass, mock_meter, tmp_path):
+    """The charger's own sensor says it does not charge: a 3-phase load is not offered as a Wallbox."""
+    from custom_components.cozify.energy.nilm.signatures import Cycle
+
+    mock_meter()
+    entry = await _setup(hass, {"appliance_learning": True}, tmp_path)
+    rt = entry.runtime_data.nilm
+    cyc = Cycle(1000.0, 1100.0, [1500.0, 1500.0, 1500.0])
+    guesses = [{"name": "Wallbox", "score": 0.4}, {"name": "Sauna heater", "score": 0.3}]
+    assert rt._plausible(cyc, guesses) == guesses                       # no charger measured: nothing to say
+    rt.meters.add("sensor.left", "Wallbox Left", role="charger")
+    assert [a["name"] for a in rt._plausible(cyc, guesses)] == ["Sauna heater"]
