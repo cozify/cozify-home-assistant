@@ -311,3 +311,16 @@ def test_the_strategy_follows_the_ui_standard():
     for path in ("appliances", "learning", "settings"):
         assert f'path: "{path}"' in js
     assert js.index("views.push(settingsView(m, e, l, lux));") > js.index("views.push(learningView(m, e, l, lux))")
+
+
+def test_the_list_of_meters_not_shown_is_not_called_hidden():
+    """A meter is listed there when its learning is off too, although it is shown: the heading must fit both."""
+    import re
+    from pathlib import Path
+
+    from custom_components.cozify.energy import dashboard
+
+    js = (Path(dashboard.__file__).parent.parent / "frontend" / dashboard.JS_FILE).read_text(encoding="utf-8")
+    labels = re.findall(r'set_hidden: "([^"]+)"', js)
+    assert len(labels) == 3                                        # en, sv, fi
+    assert not any(w in label.lower() for label in labels for w in ("hidden", "dold", "piilo"))
