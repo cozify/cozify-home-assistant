@@ -355,6 +355,25 @@ def test_an_old_han_without_a_unique_id_is_recognised_by_its_devices_mac(hass):
     assert takeover.old_han_entry(hass, HAN_INFO, HOST) is old
 
 
+def test_an_old_han_whose_device_has_another_mac_is_not_taken_by_its_address(hass):
+    """An address can have been given to another HAN since: a MAC that does not match wins over it."""
+    old = MockConfigEntry(domain="cozify_han", entry_id=HAN_ID, unique_id=None, data={"host": HOST})
+    old.add_to_hass(hass)
+    dr.async_get(hass).async_get_or_create(config_entry_id=HAN_ID,
+                                           connections={(dr.CONNECTION_NETWORK_MAC, "11:22:33:44:55:66")})
+    assert takeover.old_han_entry(hass, HAN_INFO, HOST) is None
+
+
+async def test_the_moved_han_takes_the_address_it_answered_at(hass, mock_han):  # noqa: F811
+    """The old entry may hold an address that is no longer the HAN's; the move keeps the one just checked."""
+    mock_han()
+    old, _device, _area = _old_han(hass, disabled=False)
+    hass.config_entries.async_update_entry(old, data={"host": "192.0.2.99"})
+    entry = await _confirm_move(hass, await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": "zeroconf"}, data=_han_zeroconf()))
+    assert entry.data["host"] == HOST and entry.state is ConfigEntryState.LOADED
+
+
 async def test_an_ignored_or_moved_old_entry_is_not_offered(hass, mock_han):  # noqa: F811
     mock_han()
     MockConfigEntry(domain="cozify_han", entry_id=HAN_ID, unique_id=UUID, data={"host": HOST},
@@ -368,13 +387,15 @@ async def test_a_hub_found_again_moves_its_old_entry(hass, hub_api):  # noqa: F8
     """Found over mDNS while Cozify HUB still has it: moved with its own sign-in, no new code needed."""
     from custom_components.cozify.hub.api import CozifyHubAuth
 
-    _old, _own, _area, ids = _old_hub(hass, disabled=False)
+    old, _own, _area, ids = _old_hub(hass, disabled=False)
+    hass.config_entries.async_update_entry(old, data={**old.data, "hub_host": "192.0.2.99"})   # a stale address
     with patch.object(CozifyHubAuth, "get_hub_info_local", return_value={"reachable": True, "hubId": HUB_ID}):
         result = await hass.config_entries.flow.async_init(
             DOMAIN, context={"source": "zeroconf"}, data=_hub_zeroconf())
     assert result["description_placeholders"] == {"title": "Cozify HUB", "integration": "Cozify HUB"}
     entry = await _confirm_move(hass, result)
     assert entry.unique_id == HUB_ID and entry.data[MOVED_FROM] == HUB_ENTRY
+    assert entry.data["connection_mode"] == "local" and entry.data["hub_host"] == _hub_zeroconf().host
     assert er.async_get(hass).async_get(ids["light"]).platform == DOMAIN
 
 

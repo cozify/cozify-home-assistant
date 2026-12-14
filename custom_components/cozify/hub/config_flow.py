@@ -148,7 +148,7 @@ class HubFlow:
         # (a remote entry turns local here: see connection.py)
         self._abort_if_unique_id_configured(updates={CONF_HUB_HOST: host, CONF_CONNECTION_MODE: CONNECTION_MODE_LOCAL})
         if (old := takeover.old_hub_entry(self.hass, hub_id)) is not None:
-            return await self._async_offer_move(old)
+            return await self._async_offer_move(old, {CONF_HUB_HOST: host, CONF_CONNECTION_MODE: CONNECTION_MODE_LOCAL})
         self._hub_version = info.get("version") or None  # before the first _auth(): the version picks the cloud
         self._hub_id = hub_id
         self._found[hub_id] = (host, info)
@@ -471,7 +471,8 @@ class HubFlow:
                      **({CONF_HUB_VERSION: version} if version else {})} if host else None
         )
         if (old := takeover.old_hub_entry(self.hass, hub_id)) is not None:
-            return await self._async_offer_move(old)
+            return await self._async_offer_move(
+                old, {CONF_HUB_HOST: host, CONF_CONNECTION_MODE: CONNECTION_MODE_LOCAL} if host else {})
         name = self._hub_name(hub_id, info)
         return self.async_create_entry(
             title=name,

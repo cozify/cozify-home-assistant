@@ -36,6 +36,12 @@ const meter = { entry_id: "e1", title: "Home", entities: {} };
 check((await strategy.generate({ luxury: false }, hass([meter]))).title === "Cozify HAN", "a HAN here: this one answers");
 check((await strategy.getConfigElement()).tag === "cozify-han-strategy-editor-cozify", "a HAN here: this editor");
 check(registry.has("cozify-han-strategy-editor-cozify"), "this editor defined beside the old one");
+// two HANs, one moved here: a dashboard that names the other stays with the old integration, and one that
+// names the moved one's old entry shows it here
+const moved = { ...meter, entry_id: "new1", moved_from: "old1", title: "Moved" };
+check((await strategy.generate({ entry_id: "old2" }, hass([moved]))).title === "old", "an entry not moved: old one");
+check((await strategy.generate({ entry_id: "old1", luxury: false }, hass([moved]))).title === "Cozify HAN",
+  "a moved entry named by its old id: this one");
 
 // 2. This one first: defined as usual; the old integration's guard leaves it alone.
 registry.clear();

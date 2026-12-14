@@ -105,7 +105,7 @@ class HanFlow:
                     if self._async_update_legacy_entry(info, host):
                         return self.async_abort(reason="already_configured")
                     if (old := takeover.old_han_entry(self.hass, info, host)) is not None:
-                        return await self._async_offer_move(old)
+                        return await self._async_offer_move(old, {CONF_HOST: host})
                     name = (user_input.get("name") or "").strip()
                     return self._create_han(name or han_title(info), host)
 
@@ -143,7 +143,7 @@ class HanFlow:
         if self._async_update_legacy_entry(info, host):
             return self.async_abort(reason="already_configured")
         if (old := takeover.old_han_entry(self.hass, info, host)) is not None:
-            return await self._async_offer_move(old)
+            return await self._async_offer_move(old, {CONF_HOST: host})
         self._host = host
         self._title = han_title(info)
         self._name = info.get("hostname") or name

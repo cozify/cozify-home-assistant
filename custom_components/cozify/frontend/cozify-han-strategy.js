@@ -809,7 +809,8 @@ class CozifyHanDashboardStrategy extends HTMLElement {
       if (config.advanced) views.push(techView(m, e, l, lux), diagnosticsView(m, e, l, hass, lux, fuse));
       return views;
     };
-    const picked = meters.find((x) => x.entry_id === config.entry_id);
+    // a dashboard that names an entry of the Cozify HAN integration shows the entry it moved to
+    const picked = meters.find((x) => config.entry_id && (x.entry_id === config.entry_id || x.moved_from === config.entry_id));
     // A device marked as a test device is not one of the houses (it can still be picked by its entry).
     if (meters.some((x) => !x.test)) meters = meters.filter((x) => !x.test);
     if (picked || meters.length === 1) {
@@ -871,14 +872,18 @@ class CozifyHanStrategyEditor extends HTMLElement {
   }
 }
 
-// Whether this integration has a Cozify HAN to show (the last answer, for the editor).
+// Whether this integration shows the dashboard: it has a Cozify HAN, and the HAN the dashboard names (if it
+// names one) is here, as itself or moved here. The last answer is kept for the editor.
 let ownMeters = false;
-async function hasOwnMeters(hass) {
+async function showsHere(config, hass) {
+  let meters = [];
   try {
-    ownMeters = ((await hass.callWS({ type: WS })).meters || []).length > 0;
+    meters = (await hass.callWS({ type: WS })).meters || [];
   } catch (err) {
-    ownMeters = false;
+    meters = [];
   }
+  const id = config && config.entry_id;
+  ownMeters = meters.length > 0 && (!id || meters.some((m) => m.entry_id === id || m.moved_from === id));
   return ownMeters;
 }
 
@@ -890,7 +895,7 @@ if (earlier && earlier !== CozifyHanDashboardStrategy) {
   const theirs = { generate: earlier.generate.bind(earlier), getConfigElement: earlier.getConfigElement.bind(earlier) };
   const editorTag = customElements.get(`${TYPE}-strategy-editor`) ? `${TYPE}-strategy-editor-cozify` : `${TYPE}-strategy-editor`;
   if (!customElements.get(editorTag)) customElements.define(editorTag, CozifyHanStrategyEditor);
-  earlier.generate = async (config, hass) => ((await hasOwnMeters(hass))
+  earlier.generate = async (config, hass) => ((await showsHere(config, hass))
     ? CozifyHanDashboardStrategy.generate(config, hass) : theirs.generate(config, hass));
   earlier.getConfigElement = async () => (ownMeters ? document.createElement(editorTag) : theirs.getConfigElement());
 } else if (!earlier) {

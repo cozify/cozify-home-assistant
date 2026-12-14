@@ -106,19 +106,23 @@ class CozifyConfigFlow(HanFlow, HubFlow, EnergyFlow, config_entries.ConfigFlow, 
                                                                 options=[selector.SelectOptionDict(value=k, label=v)
                                                                          for k, v in found.items()]))}))
 
-    async def _create_moved(self, old: config_entries.ConfigEntry, raise_on_progress: bool = True):
-        """The new entry for an old one: its data, options, title and unique id (takeover.py moves the rest)."""
+    async def _create_moved(self, old: config_entries.ConfigEntry, raise_on_progress: bool = True,
+                            updates: dict[str, Any] | None = None):
+        """The new entry for an old one: its data, options, title and unique id (takeover.py moves the rest).
+        `updates`: what the flow has just checked, such as the address the device answered at."""
         data, options = takeover.import_entry(old)
+        data.update(updates or {})
         unique_id = old.unique_id or data.get("hub_id")
         if unique_id:
             await self.async_set_unique_id(unique_id, raise_on_progress=raise_on_progress)
             self._abort_if_unique_id_configured()
         return self.async_create_entry(title=old.title, data=data, options=options)
 
-    async def _async_offer_move(self, old: config_entries.ConfigEntry):
+    async def _async_offer_move(self, old: config_entries.ConfigEntry, updates: dict[str, Any]):
         """A HAN or hub found or added here is still set up in the old integration: offer to move that entry,
-        so that its entity ids and their history stay, instead of adding the device a second time."""
-        self._move_from = old.entry_id
+        so that its entity ids and their history stay, instead of adding the device a second time. `updates`:
+        the address it answered at, which the moved entry takes."""
+        self._move_from, self._move_updates = old.entry_id, updates
         self.context["title_placeholders"] = {"name": old.title}
         return await self.async_step_move_found()
 
@@ -131,7 +135,7 @@ class CozifyConfigFlow(HanFlow, HubFlow, EnergyFlow, config_entries.ConfigFlow, 
             if old.disabled_by is None:
                 await self.hass.config_entries.async_set_disabled_by(
                     old.entry_id, config_entries.ConfigEntryDisabler.USER)
-            return await self._create_moved(old, raise_on_progress=False)
+            return await self._create_moved(old, raise_on_progress=False, updates=self._move_updates)
         return self.async_show_form(step_id="move_found", data_schema=vol.Schema({}),
                                     description_placeholders={"title": old.title, "integration": OLD_NAMES[old.domain]})
 

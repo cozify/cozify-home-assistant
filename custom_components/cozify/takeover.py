@@ -144,10 +144,14 @@ def old_han_entry(hass: HomeAssistant, info: dict, host: str) -> ConfigEntry | N
     for old in candidates(hass):
         if old.domain != OLD_HAN_DOMAIN:
             continue
-        if old.unique_id in ids or (old.unique_id is None and old.data.get("host") == host):
+        if old.unique_id in ids:
             return old
-        if mac and old.unique_id is None and mac in _device_macs(hass, old):
-            return old
+        if old.unique_id is None:
+            # the MAC its device is known by decides; the address only when there is no MAC to compare
+            # (an address can have been given to another HAN since)
+            known = _device_macs(hass, old)
+            if (mac in known) if (mac and known) else old.data.get("host") == host:
+                return old
     return None
 
 
