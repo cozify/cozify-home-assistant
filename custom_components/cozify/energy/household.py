@@ -44,6 +44,16 @@ def absent_seeds(options) -> set[str]:
     return {sid for sid, kind in SEED_KIND.items() if kind not in have}
 
 
+def absent_kinds(options) -> set[str]:
+    """The kinds of appliance the user said the home does not have (the same answer as absent_seeds)."""
+    if HAVE not in options:
+        return set()
+    have = set(options.get(HAVE) or [])
+    if options.get(HEATING) == "heat_pump":
+        have.add("air_heat_pump")
+    return set(KINDS) - have
+
+
 def room_heating(options) -> bool:
     """Whether a room getting warmer can be an electric heater (not with district heating)."""
     return options.get(HEATING) != "district"

@@ -223,6 +223,7 @@ class NilmRuntime:
         self._ready = False
         self.engine.judge = self._judge
         self.engine.library.skip = household.absent_seeds(entry.options)
+        self.engine.library.absent_kinds = household.absent_kinds(entry.options)   # ... also for shared signatures
         self.engine.library.wrong = store.wrong_pairs()
         self.engine.library.add_models(entry.options.get(household.MODELS))     # models the household named
         describe.apply(self.engine.library, entry.options.get(describe.DESCRIBED))  # what the user described

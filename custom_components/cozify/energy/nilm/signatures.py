@@ -205,6 +205,7 @@ class Library:
         self.sigs: list[Signature] = sigs or []
         self.other_names: dict[str, str] = {}
         self.skip: set[str] = set()     # starter signatures of appliances the home does not have
+        self.absent_kinds: set[str] = set()   # kinds of appliance the home does not have: no shared signature of them
         self.wrong: set[tuple[str, str]] = set()    # (starter id, kind of cycle) the user said was a wrong guess
         self.blind = False      # the meter shows one total power: phases are not compared
 
@@ -274,7 +275,8 @@ class Library:
     def match(self, cyc: Cycle, top: int = 3, hour: int | None = None) -> list[tuple[Signature, float]]:
         kind = bucket_of(cyc.n_phases, cyc.total_w)
         r = [(s, score(s, cyc, self.blind)) for s in self.sigs
-             if not (s.source in BUILT_IN_GUESSES and (s.id in self.skip or (s.id, kind) in self.wrong))]
+             if not (s.source in BUILT_IN_GUESSES and (s.id in self.skip or (s.id, kind) in self.wrong))
+             and not (s.source == "community" and s.kind and s.kind in self.absent_kinds)]
         part = None if hour is None else "night" if (hour >= 22 or hour < 6) else "day"
         r = [(s, v * (1.25 if s.source == "personal" else 1.0) + ((s.hours or {}).get(part, 0.0) if part else 0.0))
              for s, v in r if v > 0.05]

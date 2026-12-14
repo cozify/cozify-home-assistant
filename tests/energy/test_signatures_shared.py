@@ -75,3 +75,16 @@ def test_the_user_can_say_a_shared_guess_was_wrong():
     from custom_components.cozify.energy.nilm.signatures import bucket_of
     lib.wrong = {(sig.id, bucket_of(cyc.n_phases, cyc.total_w))}
     assert sig not in [s for s, _ in lib.match(cyc)]
+
+
+def test_a_shared_signature_of_an_appliance_the_home_does_not_have_is_not_offered():
+    from custom_components.cozify.energy import household
+    lib = _lib(SAUNA)
+    lib.sigs = [x for x in lib.sigs if x.source == "community"]       # nothing built in takes the place of it
+    cyc = Cycle(0.0, 1800.0, [2300.0, 2300.0, 2300.0], [0.0] * 3)
+    assert any(s.source == "community" for s, _ in lib.match(cyc, top=20))
+    options = {household.HAVE: ["ev"], household.HEATING: "district"}
+    lib.absent_kinds = household.absent_kinds(options)
+    assert "sauna" in lib.absent_kinds and "ev" not in lib.absent_kinds
+    assert not any(s.source == "community" for s, _ in lib.match(cyc, top=20))
+    assert household.absent_kinds({}) == set()
