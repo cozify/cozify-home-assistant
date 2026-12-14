@@ -276,6 +276,115 @@ async def test_a_cozify_hub_entry_moves_with_its_entities_and_devices(hass, hub_
     assert _entities(hass, HUB_ENTRY) == {}
 
 
+# --- found or added again while the old entry is still there ------------------------------------------
+
+def _han_zeroconf(host=HOST):
+    from ipaddress import ip_address
+
+    from homeassistant.helpers.service_info.zeroconf import ZeroconfServiceInfo
+    return ZeroconfServiceInfo(
+        ip_address=ip_address(host), ip_addresses=[ip_address(host)], port=80, hostname="Cozify-HAN-A01-0000.local.",
+        type="_cozify._tcp.local.", name="Cozify-HAN-A01-0000._cozify._tcp.local.",
+        properties={"vendor": "Cozify", "model": "HAN"})
+
+
+def _hub_zeroconf():
+    from ipaddress import ip_address
+
+    from homeassistant.helpers.service_info.zeroconf import ZeroconfServiceInfo
+
+    from .hub.conftest import HUB_IP
+    return ZeroconfServiceInfo(
+        ip_address=ip_address(HUB_IP), ip_addresses=[ip_address(HUB_IP)], port=8893, hostname="cozify-hub.local.",
+        type="_cozify._tcp.local.", name="cozify-hub._cozify._tcp.local.", properties={"Cozify Hub": HUB_ID})
+
+
+async def _confirm_move(hass, result):
+    assert result["type"] is FlowResultType.FORM and result["step_id"] == "move_found", result
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
+    assert result["type"] is FlowResultType.CREATE_ENTRY, result
+    await hass.async_block_till_done()
+    return result["result"]
+
+
+@pytest.mark.parametrize("disabled", [False, True], ids=["in-use", "disabled"])
+async def test_a_han_found_again_moves_its_old_entry(hass, mock_han, disabled):  # noqa: F811
+    """Found over mDNS while Cozify HAN still has it: the move is offered, not a second HAN. Confirming
+    disables the old entry (if it is not already) and moves it, entity ids and all."""
+    mock_han()
+    old, _device, _area = _old_han(hass, disabled=disabled)
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": "zeroconf"}, data=_han_zeroconf())
+    assert result["description_placeholders"] == {"title": "Cozify HAN", "integration": "Cozify HAN"}
+    entry = await _confirm_move(hass, result)
+    assert old.disabled_by is ConfigEntryDisabler.USER
+    assert entry.data[MOVED_FROM] == HAN_ID and entry.unique_id == UUID and entry.state is ConfigEntryState.LOADED
+    assert set(HAN_ENTITIES.values()) <= set(_entities(hass, entry.entry_id))
+    assert _entities(hass, HAN_ID) == {}
+    # found again after the move: already here
+    again = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "zeroconf"}, data=_han_zeroconf())
+    assert again["type"] is FlowResultType.ABORT and again["reason"] == "already_configured"
+
+
+async def test_a_han_added_by_address_moves_its_old_entry(hass, mock_han):  # noqa: F811
+    mock_han()
+    _old_han(hass, disabled=False)
+    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {"next_step_id": "han"})
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {"host": HOST})
+    entry = await _confirm_move(hass, result)
+    assert entry.data[MOVED_FROM] == HAN_ID
+
+
+@pytest.mark.parametrize("old_unique_id", [SERIAL, HAN_INFO["serial"], MAC, None],
+                         ids=["other-serial", "serial", "mac", "none"])
+def test_old_han_entries_of_every_release_are_recognised(hass, old_unique_id):
+    """By the uuid (1.1.1 and later), the serial or the MAC (earlier) or, without a unique id, by the address."""
+    old = MockConfigEntry(domain="cozify_han", entry_id=HAN_ID, unique_id=old_unique_id, data={"host": HOST})
+    old.add_to_hass(hass)
+    found = takeover.old_han_entry(hass, HAN_INFO, HOST)
+    assert found is (None if old_unique_id == SERIAL else old)        # SERIAL is another HAN's
+    assert takeover.old_han_entry(hass, HAN_INFO, "192.0.2.99") is (old if old_unique_id not in (SERIAL, None)
+                                                                    else None)
+
+
+def test_an_old_han_without_a_unique_id_is_recognised_by_its_devices_mac(hass):
+    old = MockConfigEntry(domain="cozify_han", entry_id=HAN_ID, unique_id=None, data={"host": "192.0.2.99"})
+    old.add_to_hass(hass)
+    dr.async_get(hass).async_get_or_create(config_entry_id=HAN_ID, identifiers={("cozify_han", MAC.upper())})
+    assert takeover.old_han_entry(hass, HAN_INFO, HOST) is old
+
+
+async def test_an_ignored_or_moved_old_entry_is_not_offered(hass, mock_han):  # noqa: F811
+    mock_han()
+    MockConfigEntry(domain="cozify_han", entry_id=HAN_ID, unique_id=UUID, data={"host": HOST},
+                    source="ignore").add_to_hass(hass)
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": "zeroconf"}, data=_han_zeroconf())
+    assert result["step_id"] == "discovery_confirm"
+
+
+async def test_a_hub_found_again_moves_its_old_entry(hass, hub_api):  # noqa: F811
+    """Found over mDNS while Cozify HUB still has it: moved with its own sign-in, no new code needed."""
+    from custom_components.cozify.hub.api import CozifyHubAuth
+
+    _old, _own, _area, ids = _old_hub(hass, disabled=False)
+    with patch.object(CozifyHubAuth, "get_hub_info_local", return_value={"reachable": True, "hubId": HUB_ID}):
+        result = await hass.config_entries.flow.async_init(
+            DOMAIN, context={"source": "zeroconf"}, data=_hub_zeroconf())
+    assert result["description_placeholders"] == {"title": "Cozify HUB", "integration": "Cozify HUB"}
+    entry = await _confirm_move(hass, result)
+    assert entry.unique_id == HUB_ID and entry.data[MOVED_FROM] == HUB_ENTRY
+    assert er.async_get(hass).async_get(ids["light"]).platform == DOMAIN
+
+
+def test_an_old_hub_is_recognised_by_its_hub_id(hass):
+    old = MockConfigEntry(domain="cozify_hub", entry_id=HUB_ENTRY, unique_id=None, data={"hub_id": HUB_ID})
+    old.add_to_hass(hass)
+    assert takeover.old_hub_entry(hass, HUB_ID) is old
+    assert takeover.old_hub_entry(hass, "another-hub") is None
+
+
 # --- a HAN behind a hub: one device -------------------------------------------------------------------
 
 @pytest.mark.parametrize("han_first", [True, False])

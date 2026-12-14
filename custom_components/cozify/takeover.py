@@ -126,6 +126,41 @@ def candidates(hass: HomeAssistant) -> list[ConfigEntry]:
             if e.source != SOURCE_IGNORE and e.entry_id not in done]
 
 
+def old_han_entry(hass: HomeAssistant, info: dict, host: str) -> ConfigEntry | None:
+    """The Cozify HAN entry (the old integration) of the HAN that answered at this address, not moved yet: by
+    its uuid, by what earlier releases used as its unique id (serial number, MAC), or, for an entry without a
+    unique id, by its address or its device's MAC."""
+    from .han.identity import legacy_unique_ids, uuid_from_info
+
+    ids = legacy_unique_ids(info)
+    if uuid := uuid_from_info(info):
+        ids.add(uuid)
+    mac = dr.format_mac(str(info["mac"])) if info.get("mac") else None
+    for old in candidates(hass):
+        if old.domain != OLD_HAN_DOMAIN:
+            continue
+        if old.unique_id in ids or (old.unique_id is None and old.data.get("host") == host):
+            return old
+        if mac and old.unique_id is None and mac in _device_macs(hass, old):
+            return old
+    return None
+
+
+def old_hub_entry(hass: HomeAssistant, hub_id: str) -> ConfigEntry | None:
+    """The Cozify HUB entry (the old integration) of this hub, not moved yet."""
+    return next((old for old in candidates(hass) if old.domain == OLD_HUB_DOMAIN
+                 and hub_id in (old.unique_id, old.data.get("hub_id"))), None)
+
+
+def _device_macs(hass: HomeAssistant, old: ConfigEntry) -> set[str]:
+    """The MAC addresses an old entry's devices are known by (as a connection, or as an identifier)."""
+    macs: set[str] = set()
+    for device in dr.async_entries_for_config_entry(dr.async_get(hass), old.entry_id):
+        macs |= {dr.format_mac(v) for kind, v in device.connections if kind == dr.CONNECTION_NETWORK_MAC}
+        macs |= {dr.format_mac(str(v)) for _domain, v in device.identifiers if str(v).count(":") == 5}
+    return macs
+
+
 def still_running(old: ConfigEntry) -> bool:
     """The old entry is loaded (or would load again at the next start): it must be disabled first."""
     return old.state in RUNNING or (old.disabled_by is None and old.state is not ConfigEntryState.NOT_LOADED)
