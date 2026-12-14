@@ -99,7 +99,7 @@ async def test_the_rule_log_is_returned(hass, hub):
 
 
 async def test_proposals_come_for_devices_and_entities(hass, hub, hub_http):
-    device = "12345678-1234-1234-1234-123456789abc"
+    device = "12345678-1234-1234-1234-0123456789ab"
     entity = er.async_get(hass).async_get_or_create("light", DOMAIN, f"hub_{device}_light", config_entry=hub).entity_id
     result = await run(hass, "get_rule_proposals",
                        {"entity_ids": [entity, entity, "light.not_ours"], "device_ids": ["dev-light"], "room": "room-1",
@@ -210,7 +210,7 @@ async def test_other_kinds_of_entry_are_never_taken_for_a_hub(hass, hub):
 
 
 def test_the_hub_device_of_an_entity():
-    device = "12345678-1234-1234-1234-123456789abc"
+    device = "12345678-1234-1234-1234-0123456789ab"
     assert hub_device_id_of(HUB_ID, f"hub_{device}_light") == device
     assert hub_device_id_of(HUB_ID, f"hub_{device}") == device
     assert hub_device_id_of(HUB_ID, f"hub_{HUB_ID}_read_only") is None  # the hub's own

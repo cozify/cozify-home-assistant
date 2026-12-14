@@ -139,7 +139,7 @@ async def test_a_command_the_hub_does_not_take_fails_the_action(hass, hub_api, e
 
 async def test_a_device_of_another_integration_that_holds_the_hubs_mac_does_not_stop_the_setup(hass, hub_api):
     from homeassistant.helpers import device_registry as dr
-    hub_id = "8312d664-09fb-11eb-bbf7-f8dc7a000000"
+    hub_id = "00000000-0000-11eb-8000-000000000000"
     other = MockConfigEntry(domain="other", data={})
     other.add_to_hass(hass)
     held = dr.async_get(hass).async_get_or_create(
