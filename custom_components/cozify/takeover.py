@@ -341,6 +341,10 @@ def _async_move(hass: HomeAssistant, old: ConfigEntry, entry: ConfigEntry) -> in
             else:
                 device_id = entity.device_id      # left as it is: moved with that device when it is imported
         _move_entity(ent_reg, entity, entry, unique_id, device_id)
+        if (old.domain == OLD_HAN_DOMAIN and entity.unique_id.removeprefix(f"{old.entry_id}_") in HAN_KEYS
+                and entity.hidden_by is er.RegistryEntryHider.INTEGRATION):
+            # hidden there because the Settings tab showed it; here it is the learning's own switch, shown
+            ent_reg.async_update_entity(entity.entity_id, hidden_by=None)
         moved += 1
     for old_device_id, new_id in (*new_devices.items(), *foreign.items()):
         if (device := dev_reg.async_get(old_device_id)) is not None:

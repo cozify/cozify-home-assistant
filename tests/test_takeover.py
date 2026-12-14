@@ -165,6 +165,23 @@ async def test_a_cozify_han_entry_moves_with_its_entities_and_device(hass, mock_
     assert _entities(hass, entry.entry_id).keys() == moved.keys()
 
 
+async def test_the_learning_switch_of_the_settings_tab_becomes_the_learnings_own(hass, mock_han):  # noqa: F811
+    """Cozify HAN 1.2 has the learning's switch on its Settings tab (hidden in the device view): it moves as the
+    learning's own switch here, shown, with its entity id; no second switch beside it."""
+    mock_han()
+    old, device, _area = _old_han(hass)
+    reg = er.async_get(hass)
+    reg.async_get_or_create("switch", "cozify_han", f"{HAN_ID}_setting_appliance_learning", config_entry=old,
+                            device_id=device.id, suggested_object_id="cozify_han_appliance_learning",
+                            disabled_by=er.RegistryEntryDisabler.CONFIG_ENTRY,
+                            hidden_by=er.RegistryEntryHider.INTEGRATION)
+    entry = await _moved(hass, HAN_ID)
+    switch = reg.async_get("switch.cozify_han_appliance_learning")
+    assert (switch.platform, switch.unique_id) == (DOMAIN, f"{entry.entry_id}_nilm_learning")
+    assert switch.hidden_by is None and switch.disabled_by is None
+    assert reg.async_get("switch.cozify_han_appliance_learning_2") is None
+
+
 async def test_a_loaded_old_entry_is_refused_in_the_form(hass, mock_han):  # noqa: F811
     mock_han()
     old, _device, _area = _old_han(hass, disabled=False)
