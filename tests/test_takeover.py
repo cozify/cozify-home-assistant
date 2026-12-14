@@ -399,6 +399,26 @@ async def test_a_hub_found_again_moves_its_old_entry(hass, hub_api):  # noqa: F8
     assert er.async_get(hass).async_get(ids["light"]).platform == DOMAIN
 
 
+@pytest.mark.parametrize("host", ["192.0.2.50", None], ids=["local", "remote"])
+async def test_a_hub_picked_after_signing_in_moves_with_that_sign_in_and_connection(hass, host):
+    """Picked from the account's hubs (or reached through the relay): the old entry moves with the fresh sign-in
+    and the connection that was chosen, not its old address."""
+    old = MockConfigEntry(domain="cozify_hub", entry_id=HUB_ENTRY, unique_id=HUB_ID,
+                          data={**entry_data(), "hub_host": "192.0.2.99"})
+    old.add_to_hass(hass)
+    flow = CozifyConfigFlow()
+    flow.hass, flow.context = hass, {"source": SOURCE_USER}
+    flow._email, flow._cloud_token, flow._hub_keys = "new@example.com", "new-cloud", {HUB_ID: "new-key"}
+    flow._remote_cloud = "https://relay.invalid"
+    result = await flow._create_entry(HUB_ID, host, {"version": "1.14.20"})
+    assert result["step_id"] == "move_found"
+    updates = flow._move_updates
+    assert updates["hub_host"] == host and updates["hub_version"] == "1.14.20"
+    assert (updates["email"], updates["cloud_token"], updates["hub_token"]) == ("new@example.com", "new-cloud", "new-key")
+    assert updates["connection_mode"] == ("local" if host else "cloud")
+    assert ("cloud_url" in updates) is (host is None)
+
+
 def test_an_old_hub_is_recognised_by_its_hub_id(hass):
     old = MockConfigEntry(domain="cozify_hub", entry_id=HUB_ENTRY, unique_id=None, data={"hub_id": HUB_ID})
     old.add_to_hass(hass)

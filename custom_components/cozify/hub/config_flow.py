@@ -471,8 +471,14 @@ class HubFlow:
                      **({CONF_HUB_VERSION: version} if version else {})} if host else None
         )
         if (old := takeover.old_hub_entry(self.hass, hub_id)) is not None:
-            return await self._async_offer_move(
-                old, {CONF_HUB_HOST: host, CONF_CONNECTION_MODE: CONNECTION_MODE_LOCAL} if host else {})
+            # what was just checked: the sign-in, and the connection (local at the address, or remote through
+            # the relay chosen); the old entry's own settings come with it
+            connection = ({CONF_HUB_HOST: host, CONF_CONNECTION_MODE: CONNECTION_MODE_LOCAL} if host else
+                          {CONF_HUB_HOST: None, CONF_CONNECTION_MODE: CONNECTION_MODE_CLOUD,
+                           CONF_CLOUD_URL: self._remote_cloud})
+            return await self._async_offer_move(old, {
+                **connection, **({CONF_HUB_VERSION: version} if version else {}),
+                CONF_EMAIL: self._email, CONF_CLOUD_TOKEN: self._cloud_token, CONF_HUB_TOKEN: self._hub_keys[hub_id]})
         name = self._hub_name(hub_id, info)
         return self.async_create_entry(
             title=name,
