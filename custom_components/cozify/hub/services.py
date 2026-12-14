@@ -13,6 +13,7 @@ from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.service import async_register_admin_service
 
 from . import advisor
 from .api import CozifyHubApiError, CozifyHubAuthError, CozifyHubReadOnlyError
@@ -232,19 +233,26 @@ def async_register_services(hass: HomeAssistant) -> None:
         await coordinator.async_request_refresh()
         return None
 
-    def register(name: str, handler: Callable, schema: dict, response: SupportsResponse = SupportsResponse.NONE) -> None:
-        hass.services.async_register(DOMAIN, name, handler, schema=vol.Schema({**ENTRY, **schema}),
-                                     supports_response=response)
+    def register(name: str, handler: Callable, schema: dict, response: SupportsResponse = SupportsResponse.NONE,
+                 admin: bool = False) -> None:
+        # Actions that change or delete hub rules or send raw commands to devices need an administrator.
+        add = async_register_admin_service if admin else hass.services.async_register
+        if admin:
+            add(hass, DOMAIN, name, handler, schema=vol.Schema({**ENTRY, **schema}), supports_response=response)
+        else:
+            add(DOMAIN, name, handler, schema=vol.Schema({**ENTRY, **schema}), supports_response=response)
 
     register(SERVICE_RUN_SCENE, run_scene,
              {vol.Required("scene"): cv.string, vol.Optional("state", default="on"): ON_OFF})
-    register(SERVICE_SET_RULE_STATE, set_rule_state, {vol.Required("rule"): cv.string, vol.Required("state"): ON_OFF})
-    register(SERVICE_DELETE_RULE, delete_rule, {vol.Required("rule"): cv.string, vol.Required("confirm"): cv.boolean})
+    register(SERVICE_SET_RULE_STATE, set_rule_state, {vol.Required("rule"): cv.string, vol.Required("state"): ON_OFF},
+             admin=True)
+    register(SERVICE_DELETE_RULE, delete_rule, {vol.Required("rule"): cv.string, vol.Required("confirm"): cv.boolean},
+             admin=True)
     register(SERVICE_DEPLOY_CUSTOM_RULE, deploy,
              {vol.Exclusive("source", "src"): cv.string, vol.Exclusive("file", "src"): cv.string,
               vol.Optional("preserve_instances", default=True): cv.boolean,
               vol.Optional("turn_on", default=True): cv.boolean, vol.Optional("instance"): dict},
-             SupportsResponse.OPTIONAL)
+             SupportsResponse.OPTIONAL, admin=True)
     register(SERVICE_GET_RULE_LOG, rule_log, {vol.Optional("rule_type"): cv.string}, SupportsResponse.ONLY)
     register(SERVICE_GET_RULE_PROPOSALS, proposals,
              {vol.Optional("entity_ids", default=[]): cv.entity_ids,
@@ -252,7 +260,7 @@ def async_register_services(hass: HomeAssistant) -> None:
               vol.Optional("max", default=5): vol.All(int, vol.Range(min=1, max=20))},
              SupportsResponse.ONLY)
     register(SERVICE_CREATE_RULE_FROM_PROPOSAL, create_from_proposal,
-             {vol.Required("proposal"): dict, vol.Optional("name"): cv.string})
+             {vol.Required("proposal"): dict, vol.Optional("name"): cv.string}, admin=True)
     register(SERVICE_SUGGEST_WORKLOAD_SPLIT, suggest, {vol.Optional("notify", default=False): cv.boolean},
              SupportsResponse.ONLY)
-    register(SERVICE_SEND_COMMAND, send_command, {vol.Required("commands"): [dict]})
+    register(SERVICE_SEND_COMMAND, send_command, {vol.Required("commands"): [dict]}, admin=True)

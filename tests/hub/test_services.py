@@ -252,3 +252,19 @@ async def test_the_rule_calls_of_the_client(hass, hub, hub_http):
     await api.install_rule_template(SOURCE)
     assert any(call[0] == "POST" and str(call[1]).startswith(f"{HUB_URL}/rules/template") for call in mock.mock_calls)
     assert api.is_local is True
+
+
+@pytest.mark.parametrize("service,data", [
+    ("deploy_custom_rule", {"source": SOURCE}),
+    ("send_command", {"commands": [{"type": "CMD_DEVICE"}]}),
+    ("delete_rule", {"rule": "x", "confirm": True}),
+    ("set_rule_state", {"rule": "x", "state": "on"}),
+    ("create_rule_from_proposal", {"proposal": {"configType": "OTHER"}}),
+])
+async def test_actions_that_change_the_hub_are_refused_for_a_user_who_is_not_an_administrator(
+        hass, hub, hass_read_only_user, service, data):
+    from homeassistant.core import Context
+    from homeassistant.exceptions import Unauthorized
+    with pytest.raises(Unauthorized):
+        await hass.services.async_call(DOMAIN, service, data, blocking=True,
+                                       context=Context(user_id=hass_read_only_user.id))
