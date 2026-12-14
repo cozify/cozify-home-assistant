@@ -24,8 +24,37 @@ API_ENVIRONMENT_PRODUCTION = "production"
 API_ENVIRONMENT_DEVELOPMENT = "development"
 
 # Scan intervals
-DEFAULT_SCAN_INTERVAL_CLOUD = timedelta(seconds=30)
-DEFAULT_SCAN_INTERVAL_LOCAL = timedelta(seconds=10)
+# The hub's delta poll is cheap: the documentation recommends about 2 s on the LAN and 5 s through the cloud.
+DEFAULT_SCAN_INTERVAL_CLOUD = timedelta(seconds=5)
+DEFAULT_SCAN_INTERVAL_LOCAL = timedelta(seconds=2)
+POLL_CLIENT_ID = "home-assistant"  # what the hub's delta poll calls this client
+META_REFRESH_S = 300  # how often the hub's version and features are read again
+# A rejected hub key is first replaced with a fresh one from the cloud (at most this often)
+# before Home Assistant asks the user to sign in again.
+HUB_KEY_RETRY_S = 300
+# Consecutive rejected polls before Home Assistant asks the user to sign in again.
+AUTH_FAILURES_BEFORE_REAUTH = 3
+
+# Bus event for what happens in the hub: alerts (a doorbell), scenes switching on or off, rules enabled or not.
+EVENT_HUB = "cozify_hub_event"
+# Dispatcher signal for an alert of one device: formatted with the hub id and the device id.
+SIGNAL_ALERT = "cozify_hub_alert_{}_{}"
+
+# The hub's actions (services.yaml); the appliance learning has actions of its own in the same domain
+SERVICE_RUN_SCENE = "run_scene"
+SERVICE_SET_RULE_STATE = "set_rule_state"
+SERVICE_DELETE_RULE = "delete_rule"
+SERVICE_DEPLOY_CUSTOM_RULE = "deploy_custom_rule"
+SERVICE_GET_RULE_LOG = "get_rule_log"
+SERVICE_GET_RULE_PROPOSALS = "get_rule_proposals"
+SERVICE_CREATE_RULE_FROM_PROPOSAL = "create_rule_from_proposal"
+SERVICE_SUGGEST_WORKLOAD_SPLIT = "suggest_workload_split"
+SERVICE_SEND_COMMAND = "send_command"
+SERVICES = (
+    SERVICE_RUN_SCENE, SERVICE_SET_RULE_STATE, SERVICE_DELETE_RULE, SERVICE_DEPLOY_CUSTOM_RULE,
+    SERVICE_GET_RULE_LOG, SERVICE_GET_RULE_PROPOSALS, SERVICE_CREATE_RULE_FROM_PROPOSAL,
+    SERVICE_SUGGEST_WORKLOAD_SPLIT, SERVICE_SEND_COMMAND,
+)
 
 # Configuration keys
 CONF_CONNECTION_MODE = "connection_mode"
@@ -40,13 +69,26 @@ CONF_EMAIL = "email"
 CONF_CLOUD_URL = "cloud_url"  # the cloud whose relay last answered for a remote hub
 CONF_HUB_VERSION = "hub_version"  # firmware version the hub last reported, e.g. 1.14.12.20
 
+# Options (entry.options; an entry without them behaves as the defaults say)
+# Curtains whose position counts the other way round: by default 0 % lift is open and the position is 100 - lift.
+CONF_INVERT_COVERS = "invert_covers"
+# Read-only mode: nothing is ever written to the hub; what would control something is shown as a sensor.
+CONF_READ_ONLY = "read_only"
+# Entity names: English (the default, also for entries that never had the option) or the language of Home Assistant.
+# Entity ids are English either way, and a name the user gave an entity is never touched (docs/ENTITY_NAMES_STANDARD.md).
+CONF_ENTITY_NAMES = "entity_names"
+NAMES_ENGLISH = "english"
+NAMES_LANGUAGE = "language"
+
 # Platforms: the hub's devices', and the ones only the appliance learning of its meters has (select, text, button)
 PLATFORMS = [
     "binary_sensor",
     "climate",
     "cover",
+    "event",
     "fan",
     "light",
+    "number",
     "scene",
     "sensor",
     "switch",

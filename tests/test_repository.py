@@ -4,6 +4,7 @@ import importlib.util
 import json
 from pathlib import Path
 
+import pytest
 from awesomeversion import AwesomeVersion
 
 _ROOT = Path(__file__).resolve().parent.parent
@@ -39,3 +40,22 @@ def test_the_marketplace_installs_the_release_zip():
     assert hacs["zip_release"] is True and hacs["filename"] == f"{domain}.zip"
     workflow = (_ROOT / ".github" / "workflows" / "release.yml").read_text()
     assert f'"$RUNNER_TEMP/{domain}.zip"' in workflow and f"cd custom_components/{domain}" in workflow
+
+
+def test_no_private_names_in_the_tree():
+    """Names of a real home, a person or a personal host never belong in the public repository. The words
+    themselves are not kept here: they are read, one per line, from the file named by the environment variable
+    COZIFY_PRIVATE_WORDS (or ~/.cozify-private-words), so the check runs on a contributor's own machine."""
+    import os
+    source = Path(os.environ.get("COZIFY_PRIVATE_WORDS") or Path.home() / ".cozify-private-words")
+    if not source.is_file():
+        pytest.skip("no list of private words on this machine")
+    words = [w.strip().lower() for w in source.read_text(encoding="utf-8").splitlines() if w.strip()]
+    found = []
+    for name in pr_check.tracked_files():
+        path = _ROOT / name
+        if path.suffix not in {".py", ".md", ".json", ".js", ".mjs", ".yaml", ".yml", ".txt", ".html"} or not path.is_file():
+            continue
+        text = path.read_text(encoding="utf-8", errors="ignore").lower()
+        found += [f"{name}: {w}" for w in words if w in text]
+    assert found == []

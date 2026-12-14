@@ -155,6 +155,23 @@ async def test_a_devices_own_counter_gives_its_energy_in_any_unit(hass, mock_met
     assert rt._energy_day == dt_util.now().date().isoformat()
 
 
+async def test_a_session_counter_that_starts_again_keeps_the_energy_before_it(hass, mock_meter, tmp_path):
+    """A charger's counter is of one charging session: it drops to zero when the session ends. The energy of the
+    session stays in today's figure (the run, its energy and its cost must not vanish at that second)."""
+    mock_meter()
+    entry = await _setup(hass, tmp_path)
+    rt = entry.runtime_data.nilm
+    m = rt.meters.add("sensor.charger_power", "Charger")
+    m.peak, m.wh = 10000.0, 1000.0                  # shown as an appliance
+    rt._names["sensor.charger_power"] = "Charger"
+    rt._counters["sensor.charger_power"] = "sensor.charger_energy"
+    rt._counter_base["sensor.charger_power"] = 0.0
+    for value, want in (("10.0", 10.0), ("54.57", 54.57), ("0.0", 54.57), ("3.0", 57.57)):
+        hass.states.async_set("sensor.charger_energy", value, {"unit_of_measurement": "kWh"})
+        assert rt.meter_kwh(m) == pytest.approx(want)
+        assert rt.energy_kwh("Charger") == pytest.approx(want)
+
+
 async def test_one_device_is_not_a_group(hass, mock_meter, tmp_path):
     mock_meter()
     entry = await _setup(hass, tmp_path)
@@ -272,6 +289,17 @@ async def test_hint_rows_show_one_row_per_device(hass, mock_meter, tmp_path):
                     {"name": "switch.c", "entity": "switch.c", "phases": None, "power_w": None, "count": 3}]
 
 
+async def test_hint_rows_with_the_same_name_watts_and_phases_are_one_row_with_the_summed_count(hass, mock_meter, tmp_path):
+    mock_meter()
+    entry = await _setup(hass, tmp_path)
+    rt = entry.runtime_data.nilm
+    rt._names.update({"switch.a": "Pump", "switch.b": "Pump"})
+    # buckets 0 and 1 are both about 1 W (1.2 ** b rounded), the same phases: one row
+    rt.store.db.executemany("INSERT INTO assoc VALUES (?,?,?)", [("1:0", "switch.a", 4), ("1:1", "switch.b", 6), ("3:1", "switch.a", 2)])
+    rows = await hass.async_add_executor_job(rt.hint_rows)
+    assert sorted((r["phases"], r["power_w"], r["count"]) for r in rows) == [(1, 1, 10), (3, 1, 2)]
+
+
 async def test_devices_the_meter_never_answers_are_logged_once(hass, mock_meter, tmp_path, caplog):
     mock_meter()
     entry = await _setup(hass, tmp_path)
@@ -362,15 +390,14 @@ async def test_renaming_a_guess_makes_it_your_own(hass, mock_meter, tmp_path):
     assert err.value.translation_key == "pick_appliance"
 
 
-async def test_what_you_measure_or_watch_cannot_be_renamed_or_removed_here(hass, mock_meter, tmp_path):
+async def test_what_you_measure_or_watch_cannot_be_removed_here(hass, mock_meter, tmp_path):
     mock_meter()
     entry = await _setup(hass, tmp_path)
     rt = entry.runtime_data.nilm
     rt.thermal = {"Fridge": {"power_w": 90, "running": False, "kwh": 0.5, "day": 0}}
-    for action in (rt.async_rename("Fridge", "Cold box"), rt.async_forget("Fridge")):
-        with pytest.raises(ServiceValidationError) as err:
-            await action
-        assert err.value.translation_key == "measured_name"
+    with pytest.raises(ServiceValidationError) as err:
+        await rt.async_forget("Fridge")
+    assert err.value.translation_key == "measured_name"
     with pytest.raises(ServiceValidationError) as err:
         await rt.async_forget("Nothing like this")
     assert err.value.translation_key == "pick_appliance"
@@ -574,7 +601,21 @@ async def test_an_appliance_picked_for_a_change_closes_by_itself(hass, mock_mete
     guess = await _recognised(rt, hass)
     rt.async_edit(name=guess)
     rt.async_edit(new="Shed")                                   # a second change restarts the timer
-    assert rt.editing == {"name": guess, "new": "Shed"}
+    assert rt.editing == {"name": guess, "new": "Shed", "make": "", "model": "", "type": "other"}
     async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=nilm_runtime.EDIT_OPEN_S + 1))
     await hass.async_block_till_done()
-    assert rt.editing == {"name": None, "new": ""}
+    assert rt.editing == {"name": None, "new": "", "make": "", "model": "", "type": "other"}
+
+
+def test_a_measured_charger_has_its_uses_today_without_any_recognised_cycle():
+    from custom_components.cozify.energy.nilm.meters import RUN_GAP_S, Meters
+    meters = Meters()
+    m = meters.add("sensor.car_power", "Car charger", role="charger")
+    for t0, t1 in ((1000.0, 2000.0), (2000.0 + RUN_GAP_S - 10, 5000.0), (9000.0 + RUN_GAP_S, 10000.0)):
+        m.watts = 10000.0
+        m.note_use(t0, t1, 10000.0 * (t1 - t0) / 3600.0)
+        m.watts = 0.0
+    # a short pause is the same use; the third starts after a long pause: another
+    assert m.runs == 2 and m.run_start == 9000.0 + RUN_GAP_S and m.run_end == 10000.0
+    meters.reset_energy()
+    assert m.runs == 0

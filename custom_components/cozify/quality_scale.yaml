@@ -9,9 +9,10 @@ rules:
     status: done
     comment: >-
       A Cozify HAN is read every 5 s by default (the user's choice in the options), with the HAN's event stream
-      in between; a Cozify HUB every 10 s on the local network and 30 s through the cloud (10 min up to 1 h after
-      the cloud refuses remote use, and a search for the hub on the local network every 10 min); appliance
-      learning polls nothing and follows the meter's state changes.
+      in between; a Cozify HUB every 2 s on the local network and 5 s through the cloud, asking the hub only for what changed
+      (10 min up to 1 h after the cloud refuses remote use, and a search for the hub on the local network every 10 min);
+      appliance learning polls nothing and follows the meter's state changes (the optional shared appliance library is read
+      at most once a day, only when the user has switched it on and only once a repository is set).
   brands: done
   common-modules: done
   config-flow: done
@@ -46,7 +47,9 @@ rules:
       its hub id, appliance learning of another meter on its power sensor.
 
   # Silver
-  action-exceptions: done
+  action-exceptions:
+    status: done
+    comment: A command a Cozify HUB does not take fails the action with a translated HomeAssistantError (hub_error, hub_key_refused, hub_read_only); the hub actions fail with ServiceValidationError for what the caller got wrong (not_found, confirm_required, ...).
   config-entry-unloading: done
   docs-configuration-parameters: done
   docs-installation-parameters: done
@@ -59,7 +62,9 @@ rules:
       readings are missing.
   integration-owner: done
   log-when-unavailable: done
-  parallel-updates: done
+  parallel-updates:
+    status: done
+    comment: 0 for the platforms that only report (sensor, binary_sensor, event; the alarm sensors of a Cozify HAN included), 1 for the ones that act (the rest; a Cozify HAN's number and switch settings included).
   reauthentication-flow:
     status: done
     comment: A Cozify HUB signs in to the Cozify cloud and has a reauthentication flow; the other kinds sign in to nothing.
@@ -71,19 +76,21 @@ rules:
   discovery:
     status: done
     comment: >-
-      A Cozify HAN over mDNS (_cozify._tcp with its vendor and model TXT records) and DHCP; a Cozify HUB over
-      mDNS (_cozify._tcp: today's "Cozify Hub" TXT key by the service type, or vendor and model like the HAN),
-      identified by its local /hub. Appliance learning comes with the meters found; another meter's learning reads
-      other entities and has nothing to discover.
+      A Cozify HAN over mDNS (_cozify._tcp with its vendor and model TXT records) and DHCP (cozify-han-*); a Cozify
+      HUB over mDNS (_cozify._tcp: today's "Cozify Hub" TXT key by the service type, or vendor and model like the HAN)
+      and DHCP (host name Cozify*, the vendor's MAC prefix, and the MAC addresses of its registered devices), on both
+      paths identified by its local /hub. Appliance learning comes with the meters found; another meter's learning
+      reads other entities and has nothing to discover.
   discovery-update-info:
     status: done
     comment: >-
-      A Cozify HAN's and a Cozify HUB's changed address is taken from discovery, and a Cozify HUB used through
-      the cloud turns local with it; appliance learning has no address.
+      A Cozify HAN's and a Cozify HUB's changed address is taken from discovery (over DHCP a hub is matched by the
+      MAC address in its id), and a Cozify HUB used through the cloud turns local with it; appliance learning has
+      no address.
   docs-data-update: done
   docs-examples:
-    status: todo
-    comment: Examples for a Cozify HAN (blueprints, price tracking) and appliance learning (events); none for a Cozify HUB yet.
+    status: done
+    comment: Examples for a Cozify HAN (blueprints, price tracking), a Cozify HUB (the event cozify_hub_event, the actions; docs/HUB.md) and appliance learning (events).
   docs-known-limitations: todo
   docs-supported-devices:
     status: todo
@@ -91,11 +98,11 @@ rules:
   docs-supported-functions: done
   docs-troubleshooting: done
   docs-use-cases:
-    status: todo
-    comment: Described for a Cozify HAN and appliance learning, not yet for a Cozify HUB.
+    status: done
+    comment: Described for a Cozify HAN, a Cozify HUB (docs/HUB.md, What you can do with it) and appliance learning.
   dynamic-devices:
-    status: todo
-    comment: A device paired with a Cozify HUB later appears when the entry is reloaded.
+    status: done
+    comment: A device paired with a Cozify HUB later gets its entities on every platform at once, and the hub's scenes and rules likewise, without a reload; a Cozify HAN is one device and appliance learning has none.
   entity-category:
     status: todo
     comment: >-
@@ -104,13 +111,15 @@ rules:
   entity-device-class:
     status: todo
     comment: Done for Cozify HAN and Cozify HUB entities; not yet checked for appliance learning's sensors.
-  entity-disabled-by-default: todo
+  entity-disabled-by-default:
+    status: todo
+    comment: Done for a Cozify HUB (what the hub reports beyond the curated entities, and rarely used readings, are diagnostic and disabled by default); not yet checked for a Cozify HAN and appliance learning.
   entity-translations:
     status: todo
-    comment: >-
-      Appliance learning's entities and a Cozify HUB's Connection sensor are translated; other Cozify HAN and
-      Cozify HUB entities have English names.
-  exception-translations: todo
+    comment: Appliance learning's and a Cozify HUB's entities are translated (English, Swedish, Finnish; a HUB's names a user types or the hub gives stay as they are), the HUB's Connection sensor included; a Cozify HAN's entities take their names from a data file.
+  exception-translations:
+    status: todo
+    comment: The actions' and the take-over's exceptions are translated (strings.json exceptions); the setup and update errors of a Cozify HAN's and a Cozify HUB's coordinators are still plain text.
   icon-translations:
     status: todo
     comment: >-
@@ -119,7 +128,8 @@ rules:
   reconfiguration-flow:
     status: todo
     comment: >-
-      A Cozify HAN's address and another meter's learning sensors can be changed; a Cozify HUB's cannot yet.
+      A Cozify HAN's address and another meter's learning sensors can be changed; a Cozify HUB's address can be
+      changed in its options (checked against the hub) but has no reconfigure flow yet.
   repair-issues:
     status: todo
     comment: >-

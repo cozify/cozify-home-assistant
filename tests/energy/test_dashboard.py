@@ -255,7 +255,9 @@ def test_names_and_errors_are_escaped_in_button_card_html():
     js = (Path(__file__).parents[2] / "custom_components" / "cozify" / "frontend"
           / "cozify-energy-strategy.js").read_text(encoding="utf-8")
     assert "const escH = ${ESC_JS};" in js
-    for needle in ("escH(d.name)", "escH(x.name)", "escH(named.map(loc).join(', '))", "escH(st('${s}'))"):
+    # names in panels go through nm(), which escapes the shortened name and the tooltip with escH
+    assert "const nm = (n) => '<span title=\"' + escH(loc(n)) + '\">' + escH(short(loc(n))) + '</span>';" in js
+    for needle in ("nm(d.name)", "nm(x.name)", "nm(r.name)", "escH(st('${s}'))"):
         assert needle in js, needle
     assert "tile.name = `[[[ return ${ESC_JS}(" in js
     assert not re.search(r"line\([^;]*, d\.name \+", js)
@@ -277,3 +279,48 @@ async def test_the_appliances_found_are_listed_and_the_lost_ones_left_out(hass, 
     hass.states.async_set(found.entity_id, "off")
     hass.states.async_set(lost.entity_id, "unavailable")
     assert meters(hass)[0]["appliances"] == [found.entity_id]
+
+
+async def test_a_hidden_meter_keeps_its_switches_in_the_hidden_list(hass, mock_meter, tmp_path):
+    from homeassistant.helpers import entity_registry as er
+
+    from custom_components.cozify.energy.dashboard import hidden_meters, meters
+    from custom_components.cozify.energy.learning import SHOWN
+
+    mock_meter()
+    entry = await _setup(hass, {SHOWN: False}, tmp_path)
+    reg = er.async_get(hass)
+    show = reg.async_get_or_create("switch", DOMAIN, f"{entry.entry_id}_nilm_show_in_dashboard", config_entry=entry)
+    assert meters(hass) == []
+    hidden = hidden_meters(hass)
+    assert [h["entry_id"] for h in hidden] == [entry.entry_id]
+    assert hidden[0]["entities"]["nilm_show_in_dashboard"] == show.entity_id
+
+
+def test_the_strategy_follows_the_ui_standard():
+    from pathlib import Path
+
+    from custom_components.cozify.energy import dashboard
+
+    js = (Path(dashboard.__file__).parent.parent / "frontend" / dashboard.JS_FILE).read_text(encoding="utf-8")
+    # the language is Home Assistant's: no option of our own, a stored one is ignored
+    assert "opt_language" not in js and "config.language" not in js and 'name: "language"' not in js
+    assert "hass.locale.language" in js
+    # tabs: the paths are English, Settings is last, icons only from six tabs
+    assert "if (views.length < 6) return;" in js
+    for path in ("appliances", "learning", "settings"):
+        assert f'path: "{path}"' in js
+    assert js.index("views.push(settingsView(m, e, l, lux));") > js.index("views.push(learningView(m, e, l, lux))")
+
+
+def test_the_list_of_meters_not_shown_is_not_called_hidden():
+    """A meter is listed there when its learning is off too, although it is shown: the heading must fit both."""
+    import re
+    from pathlib import Path
+
+    from custom_components.cozify.energy import dashboard
+
+    js = (Path(dashboard.__file__).parent.parent / "frontend" / dashboard.JS_FILE).read_text(encoding="utf-8")
+    labels = re.findall(r'set_hidden: "([^"]+)"', js)
+    assert len(labels) == 3                                        # en, sv, fi
+    assert not any(w in label.lower() for label in labels for w in ("hidden", "dold", "piilo"))

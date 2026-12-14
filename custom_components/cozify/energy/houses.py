@@ -23,12 +23,14 @@ def all_areas(hass: HomeAssistant) -> dict[str, str]:
 
 def _learnings(hass: HomeAssistant) -> list:
     """Every learning meter: those set up, and appliance learning entries not (yet) loaded."""
-    from .learning import energy_learning, registered
+    from .learning import ROLE_DUPLICATE, energy_learning, registered, role_of
     found = registered(hass)
     keys = {learning.key for learning in found}
-    return found + [energy_learning(e) for e in hass.config_entries.async_entries(DOMAIN)
-                    if e.data.get("kind") == "energy" and e.data.get("source", "entities") == "entities"
-                    and e.entry_id not in keys]
+    every = found + [energy_learning(e) for e in hass.config_entries.async_entries(DOMAIN)
+                     if e.data.get("kind") == "energy" and e.data.get("source", "entities") == "entities"
+                     and e.entry_id not in keys]
+    # a meter that does not learn, or only reads the same connection again, follows no rooms: it needs none
+    return [e for e in every if e.enabled and role_of(hass, e.key) != ROLE_DUPLICATE]
 
 
 def _claims(hass: HomeAssistant) -> dict[str, list]:
@@ -68,13 +70,49 @@ def excluded_areas(hass: HomeAssistant, entry) -> set[str]:
     return out
 
 
+def _own_floor_areas(hass: HomeAssistant, device) -> set[str]:
+    """The rooms on the same floor as the meter's own device, when the device has a room and the room a floor
+    (what a user who has set up floors in Home Assistant expects the meter to measure)."""
+    areas = ar.async_get(hass)
+    own = areas.async_get_area(device.area_id) if device is not None and device.area_id else None
+    if own is None or not own.floor_id:
+        return set()
+    return {a.id for a in areas.async_list_areas() if a.floor_id == own.floor_id}
+
+
 def suggest_areas(hass: HomeAssistant, entry) -> list[str]:
-    """The rooms to tick by default: the saved ones, else every room no other meter has taken."""
+    """The rooms to tick by default: the saved ones; else, with several meters, the rooms on the meter's own
+    floor that no other meter has taken; else every room no other meter has taken."""
     saved = entry.options.get(AREAS)
     if saved:
         return [a for a in saved if a in all_areas(hass)]
     taken = claimed_by_others(hass, entry) | set(entry.options.get(EXCLUDE) or [])
-    return [i for i in all_areas(hass) if i not in taken]
+    free = [i for i in all_areas(hass) if i not in taken]
+    if len(_learnings(hass)) > 1:
+        from .learning import Learning, meter_device
+        floor = _own_floor_areas(hass, meter_device(hass, entry) if isinstance(entry, Learning) else None)
+        if floor and (own := [i for i in free if i in floor]):
+            return own
+    return free
+
+
+def meters_without_rooms(hass: HomeAssistant) -> list[str]:
+    """With several meters: the ones that follow every room, so devices in one building are learned by all."""
+    learning = _learnings(hass)
+    if len(learning) < 2:
+        return []
+    names: list[str] = []
+    for e in learning:
+        if e.options.get(AREAS):
+            continue
+        title = (e.title or "").strip()
+        base = title if title.strip("?") else "Unnamed meter"
+        name, n = base, 1
+        while name in names:  # two meters can share a title: keep them apart
+            n += 1
+            name = f"{base} ({n})"
+        names.append(name)
+    return sorted(names)
 
 
 def unassigned_areas(hass: HomeAssistant) -> list[str]:
@@ -100,6 +138,13 @@ def unassigned_areas(hass: HomeAssistant) -> list[str]:
 
 
 def update_issue(hass: HomeAssistant) -> None:
+    open_meters = meters_without_rooms(hass)
+    if open_meters:
+        ir.async_create_issue(hass, DOMAIN, "meters_without_rooms", is_fixable=False,
+                              severity=ir.IssueSeverity.WARNING, translation_key="meters_without_rooms",
+                              translation_placeholders={"meters": ", ".join(open_meters[:12])})
+    else:
+        ir.async_delete_issue(hass, DOMAIN, "meters_without_rooms")
     rooms = unassigned_areas(hass)
     if rooms:
         ir.async_create_issue(hass, DOMAIN, "unassigned_areas", is_fixable=False, severity=ir.IssueSeverity.WARNING,

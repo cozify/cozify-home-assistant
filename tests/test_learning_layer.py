@@ -587,7 +587,7 @@ async def test_a_han_that_learned_behind_the_hub_keeps_what_it_learned_when_adde
     reader = {**HAN_READER, "uuid": HAN_INFO["uuid"]}
     hub_api["get_devices"].return_value = {**DEVICES, "dev-han": reader}
     hub = MockConfigEntry(domain=DOMAIN, unique_id=HUB_ID, data=entry_data(), entry_id="hub_entry",
-                          options={"meters": {"dev-han": {"household_heating": "electric"}}})
+                          options={"meters": {"dev-han": {"household_heating": "electric", "learning": True}}})
     hub.add_to_hass(hass)
     await hass.config_entries.async_setup(hub.entry_id)
     await hass.async_block_till_done()
@@ -606,7 +606,9 @@ async def test_a_han_that_learned_behind_the_hub_keeps_what_it_learned_when_adde
     assert layer.get(hass, "hub_dev-han") is None                    # the hub learns it no more
     learning = layer.get(hass, han.entry_id)
     assert _labels(learning) == [("Sauna",)]
-    assert han.options["household_heating"] == "electric" and "dev-han" not in hub.options.get("meters", {})
+    # the learned settings move; whether the hub's meter learns or is shown stays with the hub's meter
+    assert han.options["household_heating"] == "electric" and "learning" not in han.options
+    assert hub.options["meters"] == {"dev-han": {"learning": True}}
     reg = er.async_get(hass)
     device, = dr.async_entries_for_config_entry(dr.async_get(hass), han.entry_id)
     for suffix, entity_id in ids.items():
@@ -635,3 +637,90 @@ async def test_a_hub_s_second_meter_as_the_main_meter_starts_once(hass, hub_api,
     assert layer.roles(hass) == {"hub_dev-a": "group", "hub_dev-b": "main"}
     assert layer.get(hass, "hub_dev-a").runtime_data.role == "group"
     assert layer.get(hass, "hub_dev-b").runtime_data.role == "main"
+
+
+async def test_a_han_read_through_a_hub_does_not_learn_unless_the_user_switches_it_on(hass, mock_han, hub_api,  # noqa: F811
+                                                                                          tmp_path):
+    from .hub.test_han_link import HAN_READER
+    mock_han()
+    han = await setup_han(hass, {"prefer_sse": False}, tmp_path)
+    hub = await _hub(hass, hub_api)
+    reader = layer.Learning(hub, "hub_dev-han", {}, None, "HAN", "han", "dev-han")
+    hub.runtime_data.data["devices"]["dev-han"] = {**HAN_READER, "uuid": "not-the-entry"}
+    assert layer._default_off(hass, reader) is True and reader.auto_off is False
+    # a HAN paired to the hub as a plain meter (no reader type) is found by its serial number
+    hub.runtime_data.data["devices"]["dev-han"] = {"name": "Cozify HAN (SN-A01-0000)", "type": "METER"}
+    assert layer._default_off(hass, reader) is True
+    hub.runtime_data.data["devices"]["dev-han"] = {"name": "Garage 3-phase meter", "type": "METER"}
+    assert layer._default_off(hass, reader) is False
+    reader.auto_off = True
+    assert reader.enabled is False
+    # the user can still switch it on
+    assert layer.Learning.enabled.fget(type("L", (), {"options": {"learning": True}, "auto_off": True})()) is True
+    assert layer.get(hass, han.entry_id).enabled is True
+
+
+async def test_a_group_circuit_that_keeps_equal_to_the_main_meter_is_reported_as_the_same_connection(
+        hass, mock_han, aioclient_mock, tmp_path):  # noqa: F811
+    from homeassistant.helpers import issue_registry as ir
+
+    mock_han()
+    first = await setup_han(hass, {"prefer_sse": False}, tmp_path)
+    second = await _second_han(hass, aioclient_mock)
+    main, group = layer.get(hass, first.entry_id), layer.get(hass, second.entry_id)
+    issue = ir.async_get(hass).async_get_issue("cozify", layer._twin_issue(group))
+    assert issue is None
+    now = time.monotonic()
+    for i, watts in enumerate((900, 1500, 2600, 900)):
+        main.live.latest = (time.monotonic(), [watts / 3] * 3, None)
+        group.runtime_data.twin_since = group.runtime_data.twin_since or now - layer.TWIN_S - 1
+        layer._twin_sample(hass, group, [watts / 3] * 3)
+    assert ir.async_get(hass).async_get_issue("cozify", layer._twin_issue(group)) is not None
+    main.live.latest = (time.monotonic(), [100.0, 100.0, 100.0], None)         # they differ: no longer the same
+    layer._twin_sample(hass, group, [900.0, 900.0, 900.0])
+    assert ir.async_get(hass).async_get_issue("cozify", layer._twin_issue(group)) is None
+
+
+async def test_a_hub_meter_hidden_from_the_dashboard_stays_hidden_after_a_restart(hass, hub_api, mock_han, tmp_path):  # noqa: F811
+    mock_han()
+    await setup_han(hass, {"prefer_sse": False}, tmp_path)
+    hub = await _hub(hass, hub_api)
+    from homeassistant.helpers import entity_registry as er
+
+    reg = er.async_get(hass)
+    switch_id = reg.async_get_entity_id("switch", DOMAIN, "hub_dev-3em_nilm_show_in_dashboard")
+    await hass.services.async_call("switch", "turn_off", {"entity_id": switch_id}, blocking=True)
+    await hass.async_block_till_done()
+    assert hub.options["meters"]["dev-3em"]["show_in_dashboard"] is False
+    # another meter's setting changed afterwards, then the hub starts again
+    await _set_role(hass, hub, "group", enabled=True)
+    assert hub.options["meters"]["dev-3em"]["show_in_dashboard"] is False
+    assert await hass.config_entries.async_unload(hub.entry_id)
+    await hass.config_entries.async_setup(hub.entry_id)
+    await hass.async_block_till_done()
+    assert hub.options["meters"]["dev-3em"]["show_in_dashboard"] is False
+    assert hass.states.get(switch_id).state == "off"
+
+
+async def test_a_hidden_hub_meter_does_not_hide_or_stop_the_han_that_replaces_its_learning(
+        hass, mock_han, hub_api, tmp_path):  # noqa: F811
+    from homeassistant.const import CONF_HOST
+
+    from .hub.test_han_link import HAN_READER
+
+    hass.config.config_dir = str(tmp_path)
+    mock_han()
+    reader = {**HAN_READER, "uuid": HAN_INFO["uuid"]}
+    hub_api["get_devices"].return_value = {**DEVICES, "dev-han": reader}
+    hub = MockConfigEntry(domain=DOMAIN, unique_id=HUB_ID, data=entry_data(), entry_id="hub_entry",
+                          options={"meters": {"dev-han": {"show_in_dashboard": False, "learning": False}}})
+    hub.add_to_hass(hass)
+    await hass.config_entries.async_setup(hub.entry_id)
+    await hass.async_block_till_done()
+    han = MockConfigEntry(domain=DOMAIN, unique_id=HAN_INFO["uuid"], data={"kind": "han", CONF_HOST: HOST},
+                          entry_id="han_entry", options={"prefer_sse": False})
+    han.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(han.entry_id)
+    await hass.async_block_till_done()
+    assert "show_in_dashboard" not in han.options and "learning" not in han.options
+    assert hub.options["meters"]["dev-han"] == {"show_in_dashboard": False, "learning": False}
