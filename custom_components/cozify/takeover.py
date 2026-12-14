@@ -61,6 +61,9 @@ RUNNING = (ConfigEntryState.LOADED, ConfigEntryState.SETUP_IN_PROGRESS, ConfigEn
 LEARNING_OPTIONS_TAKEN = "learning_options_taken"   # entry.data of a HAN: the old learning options are here
 HAN_DROPPED_OPTIONS = ("appliance_learning", "guide_done")
 HAN_LEARNING_PREFIXES = ("nilm_", "appliance_")
+# Entity keys of a Cozify HAN entry that have another key here (Cozify HAN 1.2's Settings switch for the
+# learning is the learning's own switch here)
+HAN_KEYS = {"setting_appliance_learning": "nilm_learning"}
 
 # --- Cozify HUB ---------------------------------------------------------------------------------------
 
@@ -78,6 +81,8 @@ def han_unique_id(old: ConfigEntry, new: ConfigEntry, uid: str) -> str | None:
     if not uid.startswith(prefix):
         return None
     key = uid[len(prefix):]
+    if key in HAN_KEYS:
+        return f"{new.entry_id}_{HAN_KEYS[key]}"
     if key.startswith(HAN_LEARNING_PREFIXES):
         return None
     return f"{new.entry_id}_{key}"

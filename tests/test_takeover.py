@@ -426,6 +426,13 @@ async def _han_behind_the_hub(hass, hub_api, reader, han_first):
 
 # --- the unique id scheme -----------------------------------------------------------------------------
 
+def test_the_learning_switch_of_cozify_han_1_2_is_the_learnings_own_switch_here():
+    old = MockConfigEntry(domain="cozify_han", entry_id=HAN_ID)
+    new = MockConfigEntry(domain=DOMAIN, entry_id="NEW")
+    assert takeover.han_unique_id(old, new, f"{HAN_ID}_setting_appliance_learning") == "NEW_nilm_learning"
+    assert takeover.han_unique_id(old, new, f"{HAN_ID}_setting_prefer_sse") == "NEW_setting_prefer_sse"
+
+
 def test_the_unique_ids_of_the_kinds_never_meet():
     old_han = MockConfigEntry(domain="cozify_han", entry_id="01OLDHAN")
     old_hub = MockConfigEntry(domain="cozify_hub", entry_id="01OLDHUB", version=2)
