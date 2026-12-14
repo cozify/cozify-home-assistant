@@ -197,6 +197,8 @@ class NilmRuntime:
         self._daily = store.load_daily(dt_util.now().date().isoformat())   # metered energy so far today
         self._counters: dict[str, str] = {}         # power sensor -> the same device's energy counter
         self._counter_base: dict[str, float] = {}   # its reading (kWh) at midnight
+        self._counter_acc: dict[str, float] = {}    # what it has added today (kWh), through its own resets
+        self._counter_last: dict[str, float] = {}   # its last reading (kWh)
         self._peaks = store.load_peaks()            # highest power each measured device has shown
         base = self._daily.pop("__base__", None)
         if base:
@@ -333,20 +335,39 @@ class NilmRuntime:
     def _read_counters(self) -> None:
         """Executor: the measured devices' own energy today, to see which of them are one load."""
         got = {}
-        for eid, counter in self._counters.items():
-            base, now = self._counter_base.get(eid), self._counter_kwh(counter)
-            if base is not None and now is not None and now >= base:
-                got[eid] = now - base
+        for eid in self._counters:
+            if (today := self.counter_today(eid)) is not None:
+                got[eid] = today
         self.meters.counters_read(got)
         self.meters.energy_read({eid: self.meter_kwh(m) for eid, m in self.meters.meters.items()
                                  if m.role in ("charger", "vehicle")})
 
+    def counter_today(self, eid: str) -> float | None:
+        """What a measured device's own energy counter has added today (kWh), None without one. A counter of a
+        charging session starts again from zero when the session ends: a reading below the last one is a new
+        start, so the energy before it stays counted (the counter is read as total_increasing is meant to be)."""
+        counter = self._counters.get(eid)
+        now = self._counter_kwh(counter) if counter else None
+        if now is None:
+            return self._counter_acc.get(eid)
+        last = self._counter_last.get(eid)
+        if last is None:
+            base = self._counter_base.get(eid)
+            if base is None:
+                return None
+            self._counter_acc[eid] = now - base if now >= base else now
+        elif now >= last:
+            self._counter_acc[eid] = self._counter_acc.get(eid, 0.0) + (now - last)
+        else:
+            self._counter_acc[eid] = self._counter_acc.get(eid, 0.0) + now
+        self._counter_last[eid] = now
+        return self._counter_acc[eid]
+
     def meter_kwh(self, m) -> float:
         """One measured device's energy today: its own counter when it has one, else what we added up."""
-        base, counter = self._counter_base.get(m.entity_id), self._counters.get(m.entity_id)
-        now = self._counter_kwh(counter) if counter else None
-        if base is not None and now is not None and now >= base:
-            return now - base
+        got = self.counter_today(m.entity_id)
+        if got is not None:
+            return got
         return m.wh / 1000.0
 
     def _name_group(self, eid: str) -> None:
@@ -810,11 +831,9 @@ class NilmRuntime:
         m = self.metered_appliances().get(name)
         if m is None:
             return kwh
-        counter = self._counters.get(m.entity_id)
-        base = self._counter_base.get(m.entity_id)
-        now = self._counter_kwh(counter) if counter and base is not None else None
-        if now is not None and now >= base:
-            return round((now - base) * m.scale(), 3)     # a heat pump's own counter is an estimate too
+        today = self.counter_today(m.entity_id)
+        if today is not None:
+            return round(today * m.scale(), 3)            # a heat pump's own counter is an estimate too
         return round(max(kwh, m.wh / 1000.0), 3)
 
     def cost_of(self, name: str) -> float | None:
@@ -970,6 +989,7 @@ class NilmRuntime:
             self.meters.reset_energy()
             self._counter_base = {eid: v for eid, c in self._counters.items()
                                   if (v := self._counter_kwh(c)) is not None}
+            self._counter_acc, self._counter_last = {}, {}
         self._energy_day = today
 
     # --- correcting what the dashboard shows --------------------------------

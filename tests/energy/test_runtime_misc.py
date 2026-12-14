@@ -155,6 +155,23 @@ async def test_a_devices_own_counter_gives_its_energy_in_any_unit(hass, mock_met
     assert rt._energy_day == dt_util.now().date().isoformat()
 
 
+async def test_a_session_counter_that_starts_again_keeps_the_energy_before_it(hass, mock_meter, tmp_path):
+    """A charger's counter is of one charging session: it drops to zero when the session ends. The energy of the
+    session stays in today's figure (the run, its energy and its cost must not vanish at that second)."""
+    mock_meter()
+    entry = await _setup(hass, tmp_path)
+    rt = entry.runtime_data.nilm
+    m = rt.meters.add("sensor.charger_power", "Charger")
+    m.peak, m.wh = 10000.0, 1000.0                  # shown as an appliance
+    rt._names["sensor.charger_power"] = "Charger"
+    rt._counters["sensor.charger_power"] = "sensor.charger_energy"
+    rt._counter_base["sensor.charger_power"] = 0.0
+    for value, want in (("10.0", 10.0), ("54.57", 54.57), ("0.0", 54.57), ("3.0", 57.57)):
+        hass.states.async_set("sensor.charger_energy", value, {"unit_of_measurement": "kWh"})
+        assert rt.meter_kwh(m) == pytest.approx(want)
+        assert rt.energy_kwh("Charger") == pytest.approx(want)
+
+
 async def test_one_device_is_not_a_group(hass, mock_meter, tmp_path):
     mock_meter()
     entry = await _setup(hass, tmp_path)
