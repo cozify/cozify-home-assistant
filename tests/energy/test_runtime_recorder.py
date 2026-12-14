@@ -125,9 +125,24 @@ async def test_counter_readings_at_midnight_in_kwh_whatever_the_unit(hass, mock_
     calls = []
     with patch(STATS, _stats(table, calls)):
         await rt._async_counter_bases(midnight)
-    assert calls[0][1] == "hour" and calls[0][2] == {"state"}
+    assert calls[0][1] == "hour" and calls[0][2] == {"state", "sum"}
     assert rt._counter_base == {"sensor.a_power": pytest.approx(1.234), "sensor.b_power": pytest.approx(12.5),
                                 "sensor.c_power": pytest.approx(10.0)}
+
+
+async def test_a_charging_session_that_ended_before_a_restart_is_still_in_todays_energy(hass, mock_meter, tmp_path):
+    rt = await _runtime(hass, mock_meter, tmp_path)
+    midnight = dt_util.start_of_local_day()
+    rt._counters = {"sensor.car_power": "sensor.car_added"}
+    hass.states.async_set("sensor.car_added", "0", {"unit_of_measurement": "kWh"})    # the session is over: back to 0
+    ts = midnight.timestamp()
+    rows = [_row(ts - 3600, state=0.0, sum=100.0), _row(ts + 3600, state=9.0, sum=109.0),
+            _row(ts + 3 * 3600, state=40.0, sum=140.0), _row(ts + 6 * 3600, state=0.0, sum=154.6)]
+    with patch(STATS, _stats({"sensor.car_added": rows})):
+        await rt._async_counter_bases(midnight)
+    assert rt.counter_today("sensor.car_power") == pytest.approx(54.6)
+    hass.states.async_set("sensor.car_added", "2", {"unit_of_measurement": "kWh"})   # a new session adds on top
+    assert rt.counter_today("sensor.car_power") == pytest.approx(56.6)
 
 
 async def test_counter_readings_are_skipped_without_counters_or_statistics(hass, mock_meter, tmp_path):

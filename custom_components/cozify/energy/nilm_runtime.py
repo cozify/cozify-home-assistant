@@ -1819,8 +1819,8 @@ class NilmRuntime:
             from homeassistant.components.recorder.statistics import statistics_during_period
 
             got = await get_instance(self.hass).async_add_executor_job(partial(
-                statistics_during_period, self.hass, midnight - timedelta(hours=1), midnight + timedelta(hours=1),
-                counters, "hour", None, {"state"}))
+                statistics_during_period, self.hass, midnight - timedelta(hours=1), None,
+                counters, "hour", None, {"state", "sum"}))
         except Exception as err:  # noqa: BLE001
             _LOGGER.debug("No statistics for the energy counters: %s", err)
             return
@@ -1830,8 +1830,14 @@ class NilmRuntime:
             if not rows or rows[0].get("state") is None or state is None:
                 continue
             unit = str(state.attributes.get("unit_of_measurement") or "kWh").lower()
-            value = float(rows[0]["state"])            # the hour that ended at midnight
-            self._counter_base[eid] = value / 1000.0 if unit == "wh" else value * 1000.0 if unit == "mwh" else value
+            k = 0.001 if unit == "wh" else 1000.0 if unit == "mwh" else 1.0
+            self._counter_base[eid] = float(rows[0]["state"]) * k      # the hour that ended at midnight
+            # what the counter added since midnight, through its resets (a charging session that ended before a
+            # restart is only in the statistics): the sum of the statistics follows resets, the live reading does not
+            first, last = rows[0].get("sum"), rows[-1].get("sum")
+            if len(rows) > 1 and first is not None and last is not None and rows[-1].get("state") is not None:
+                self._counter_acc[eid] = max(0.0, (float(last) - float(first)) * k)
+                self._counter_last[eid] = float(rows[-1]["state"]) * k
 
     def usage_runs(self, since: float, limit: int = 2000) -> list[list]:
         """Executor: one row per use of a named appliance: the pulses of one use grouped together.
