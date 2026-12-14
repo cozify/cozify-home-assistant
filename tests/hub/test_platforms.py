@@ -4,6 +4,7 @@ The hub is mocked at the HTTP level, so the integration's own API client builds 
 PUT /cc/1.14/devices/command with [{"id": ..., "type": "CMD_DEVICE", "state": {"type": "STATE_X", ...}}].
 """
 import math
+from unittest.mock import AsyncMock, patch
 
 import pytest
 from homeassistant.helpers import device_registry as dr, entity_registry as er
@@ -289,3 +290,20 @@ async def test_the_hub_is_a_device_and_its_devices_are_connected_via_it(hass, hu
     assert hub.via_device_id is None
     assert all(d.via_device_id == hub.id for key, d in devices.items() if key != (DOMAIN, f"hub_{HUB_ID}"))
     assert "hub_dev-plug" in ids and "hub_dev-plug_active_power" in ids  # hub_<device id>[_<key>]
+
+
+async def test_a_valve_that_counted_0_to_100_still_does_after_a_restart(hass, hub_http, ids):
+    from homeassistant.helpers.restore_state import RestoredExtraData
+    from custom_components.cozify.hub.valve import CozifyHubValve
+    entity = hass.data["entity_components"]["valve"].get_entity(ids["hub_dev-valve"])
+    entity._percent_scale = True
+    stored = entity.extra_restore_state_data.as_dict()
+    assert stored == {"percent_scale": True}
+    fresh = CozifyHubValve(entity.coordinator, "dev-valve")
+    with patch.object(CozifyHubValve, "async_get_last_extra_data", AsyncMock(return_value=RestoredExtraData(stored))):
+        await fresh.async_added_to_hass()
+    assert fresh._percent_scale is True
+    plain = CozifyHubValve(entity.coordinator, "dev-valve")
+    with patch.object(CozifyHubValve, "async_get_last_extra_data", AsyncMock(return_value=None)):
+        await plain.async_added_to_hass()
+    assert plain._percent_scale is False

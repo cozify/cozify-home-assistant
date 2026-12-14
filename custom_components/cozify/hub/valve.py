@@ -5,6 +5,7 @@ from homeassistant.components.valve import ValveDeviceClass, ValveEntity, ValveE
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.restore_state import ExtraStoredData, RestoredExtraData, RestoreEntity
 
 from .coordinator import CozifyHubCoordinator
 from .entity import CozifyHubEntity, setup_device_platform
@@ -28,7 +29,7 @@ def valve_position(raw: object, percent_scale: bool = False) -> int | None:
     return max(0, min(100, round(value if percent_scale or value > 1 else value * 100)))
 
 
-class CozifyHubValve(CozifyHubEntity, ValveEntity):
+class CozifyHubValve(CozifyHubEntity, ValveEntity, RestoreEntity):
     """A valve. The hub's openPct is documented as a fraction 0–1. A valve that reports more than 1 uses
     0–100 and is commanded in that scale. Open and close are positions 100 and 0, which Home Assistant sends
     through async_set_valve_position."""
@@ -44,6 +45,16 @@ class CozifyHubValve(CozifyHubEntity, ValveEntity):
         self._attr_unique_id = f"hub_{device_id}"
         self._attr_name = None  # the device name
         self._percent_scale = False
+
+    @property
+    def extra_restore_state_data(self) -> ExtraStoredData:
+        return RestoredExtraData({"percent_scale": self._percent_scale})
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        # a valve that counted 0-100 still does after a restart, when it reports 1 (1 %, not fully open)
+        if (last := await self.async_get_last_extra_data()) and last.as_dict().get("percent_scale") is True:
+            self._percent_scale = True
 
     @property
     def current_valve_position(self) -> int | None:
