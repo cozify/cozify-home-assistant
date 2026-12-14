@@ -636,7 +636,8 @@ function techView(h, l, lux) {
 function diagnosticsView(h, l, lux, problemReport) {
   if (lux) return luxDiagnosticsView(h, l, problemReport);
   const devs = h.devices.filter((d) => d.entities.reachable || d.entities.battery_low);
-  const esc = (s) => String(s).replace(/[|*_`]/g, " ").replace(/'/g, "’");
+  // A name is put into a template: braces would start Jinja, and markdown or HTML characters change the layout.
+  const esc = (s) => String(s).replace(/[|*_`{}<>\\]/g, " ").replace(/'/g, "’");
   // when the hub last heard from a device that stopped answering
   const seen = (d) => (d.entities.reachable
     ? `{% set t = state_attr('${d.entities.reachable}', 'last_seen') %}{{ ' · ${T(l, "seen")}\u00a0' ~ (t | as_datetime | as_local).strftime('%-d.%-m.\u00a0%H:%M') if t else '' }}`

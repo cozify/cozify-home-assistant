@@ -181,6 +181,16 @@ luxury = true;
     eq(shortName(hass, "switch.r", { title: "Cozify Hub Upstairs, Mikael" }, true), "(dev) Fridge too warm", "rule name after the entry was renamed");
   }
 }
+// A device or area name is put into a template in the plain Diagnostics view: braces must not reach it.
+{
+  const evil = hub("e1", "Home");
+  evil.devices[1].name = "{{ states('x') }}{% set a = 1 %}";
+  evil.devices[1].area = "{# area #}";
+  const hass = { language: "en", locale: { language: "en" }, states: {}, callWS: async () => ({ hubs: [evil], problem_report: false }) };
+  const out = await strategy.generate({ advanced: true, luxury: false }, hass);
+  const text = JSON.stringify(out.views.find((v) => v.path === "diagnostics")).replace(/\\n/g, " ");
+  if (/\{\{ states\('x'\)|\{% set a|\{# area/.test(text)) failures.push("Diagnostics (plain): a name puts template syntax into the card");
+}
 const STRINGS = (() => { const at = source.indexOf("const STR = {"); return new Function(source.slice(at, source.indexOf("\n};\n", at) + 3) + "\nreturn STR;")(); })();
 // One Report a problem look in Diagnostics and Settings; one rule per line; two sensor tiles per row.
 for (const language of ["en", "sv", "fi"]) {
