@@ -124,7 +124,7 @@ class EffectAlarm(_Base, BinarySensorEntity):
     _attr_device_class = BinarySensorDeviceClass.PROBLEM
 
     def __init__(self, coordinator, entry, info, runtime) -> None:
-        super().__init__(coordinator, entry, info, runtime, "alarm_effect", "Effect Tariff Alarm",
+        super().__init__(coordinator, entry, info, runtime, "alarm_effect", "Demand Charge Alarm",
                          "mdi:chart-bell-curve-cumulative")
 
     @property
@@ -167,7 +167,7 @@ def alarm_entities(coordinator, entry, info, runtime):
 def alarm_numbers(coordinator, entry, info, runtime):
     return [AlarmNumber(coordinator, entry, info, runtime, "warn_pct", "Alarm Warning Level", "mdi:alert-outline",
                         50, 99, 1, "%"),
-            AlarmNumber(coordinator, entry, info, runtime, "effect_limit_w", "Effect Tariff Limit", "mdi:gauge",
+            AlarmNumber(coordinator, entry, info, runtime, "effect_limit_w", "Demand Charge Limit", "mdi:gauge",
                         0, 50, 0.1, "kW", 1000.0),
-            AlarmNumber(coordinator, entry, info, runtime, "periods", "Effect Tariff Periods", "mdi:timer-sand",
+            AlarmNumber(coordinator, entry, info, runtime, "periods", "Demand Charge Periods", "mdi:timer-sand",
                         1, 8, 1, "x 15 min")]

@@ -173,10 +173,10 @@ async def test_the_alarm_entities_exist_with_the_ids_they_keep(hass, mock_han):
     ids = _entities(hass, entry)
     assert {k: ids[k].entity_id for k in KEYS} == {
         "alarm_fuse": "binary_sensor.cozify_han_fuse_overload",
-        "alarm_effect": "binary_sensor.cozify_han_effect_tariff_alarm",
+        "alarm_effect": "binary_sensor.cozify_han_demand_charge_alarm",
         "setting_alarm_warn_pct": "number.cozify_han_alarm_warning_level",
-        "setting_alarm_effect_limit_w": "number.cozify_han_effect_tariff_limit",
-        "setting_alarm_periods": "number.cozify_han_effect_tariff_periods"}
+        "setting_alarm_effect_limit_w": "number.cozify_han_demand_charge_limit",
+        "setting_alarm_periods": "number.cozify_han_demand_charge_periods"}
     assert hass.states.get(ids["alarm_fuse"].entity_id).state == "off"
     assert hass.states.get(ids["alarm_effect"].entity_id).attributes["periods"] == 4
     assert hass.states.get(ids["alarm_fuse"].entity_id).attributes["device_class"] == "problem"

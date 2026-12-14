@@ -10,9 +10,9 @@
   "alarm_effect": {
    "device_class": "problem",
    "entity_category": null,
-   "entity_id": "binary_sensor.cozify_han_effect_tariff_alarm",
-   "friendly_name": "Cozify HAN SN-TEST Effect Tariff Alarm",
-   "original_name": "Effect Tariff Alarm",
+   "entity_id": "binary_sensor.cozify_han_demand_charge_alarm",
+   "friendly_name": "Cozify HAN SN-TEST Demand Charge Alarm",
+   "original_name": "Demand Charge Alarm",
    "platform": "binary_sensor",
    "unit": null
   },
@@ -856,18 +856,18 @@
   "setting_alarm_effect_limit_w": {
    "device_class": null,
    "entity_category": "config",
-   "entity_id": "number.cozify_han_effect_tariff_limit",
-   "friendly_name": "Cozify HAN SN-TEST Effect Tariff Limit",
-   "original_name": "Effect Tariff Limit",
+   "entity_id": "number.cozify_han_demand_charge_limit",
+   "friendly_name": "Cozify HAN SN-TEST Demand Charge Limit",
+   "original_name": "Demand Charge Limit",
    "platform": "number",
    "unit": "kW"
   },
   "setting_alarm_periods": {
    "device_class": null,
    "entity_category": "config",
-   "entity_id": "number.cozify_han_effect_tariff_periods",
-   "friendly_name": "Cozify HAN SN-TEST Effect Tariff Periods",
-   "original_name": "Effect Tariff Periods",
+   "entity_id": "number.cozify_han_demand_charge_periods",
+   "friendly_name": "Cozify HAN SN-TEST Demand Charge Periods",
+   "original_name": "Demand Charge Periods",
    "platform": "number",
    "unit": "x 15 min"
   },
