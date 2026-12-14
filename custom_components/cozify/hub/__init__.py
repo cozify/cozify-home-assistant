@@ -65,6 +65,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: CozifyHubConfigEntry) ->
     """Set up a Cozify HUB."""
     # the registry entries of an imported Cozify HUB move here before anything creates entities
     await async_take_over(hass, entry)
+    from .spec import load_spec
+    await hass.async_add_executor_job(load_spec)    # reads a file: once, off the event loop, before the platforms use it
     # ... and what release candidates' appliance learning entries learned for its meters
     from ..energy.takeover import async_adopt_all
     await async_adopt_all(hass, entry)

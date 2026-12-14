@@ -6,7 +6,11 @@ from typing import Any
 from homeassistant.config_entries import SOURCE_IGNORE, ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr, translation
-from homeassistant.helpers.typing import UNDEFINED
+
+try:
+    from homeassistant.helpers.typing import UNDEFINED
+except ImportError:  # a Home Assistant that moved or renamed the sentinel: the class name still tells it
+    UNDEFINED = None
 
 from .const import DOMAIN, ENTITY_NAMES, KIND, NAMES_ENGLISH, NAMES_LANGUAGE
 
@@ -84,6 +88,6 @@ class EntityNamesMixin:
         if not found or not self.has_entity_name:  # type: ignore[attr-defined]
             return super().suggested_object_id  # type: ignore[misc]
         name = super()._name_internal(*found)  # type: ignore[misc]
-        if name is UNDEFINED or name is None:
+        if name is None or name is UNDEFINED or type(name).__name__ == "UndefinedType":
             return super().suggested_object_id  # type: ignore[misc]
         return name
