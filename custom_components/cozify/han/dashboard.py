@@ -18,6 +18,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
 
 from ..common import entries
+from ..const import MOVED_FROM
 from ..problem_report import PROBLEM_REPORT
 from ..web import async_serve
 from .const import DEFAULT_PREFER_SSE, DOMAIN, KIND_HAN
@@ -54,6 +55,7 @@ def meters(hass: HomeAssistant) -> list[dict]:
         pricing = Pricing.from_options(options)
         out.append({
             "entry_id": entry.entry_id,
+            "moved_from": entry.data.get(MOVED_FROM),       # the Cozify HAN entry it was, for a dashboard that names it
             "title": entry.title,
             "host": entry.data.get("host"),
             "loaded": entry.state is ConfigEntryState.LOADED,

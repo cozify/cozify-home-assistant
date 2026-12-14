@@ -19,6 +19,10 @@
           "old_entry": "Merkintä"
         }
       },
+      "move_found": {
+        "title": "Siirrä {title} integraatiosta {integration}",
+        "description": "{title} on asennettu integraatiossa {integration}. Siirrä se tänne: sen asetukset, laitteet ja entiteetit tulevat mukana, ja entiteettien tunnukset pysyvät, joten historia, kojelaudat ja automaatiot toimivat edelleen.\n\n{title} poistetaan käytöstä integraatiossa {integration} siirron ajaksi. Sen jälkeen se on siellä tyhjä ja sen voi poistaa."
+      },
       "han": {
         "title": "Cozify HAN",
         "description": "Syötä Cozify HAN -laitteesi IP-osoite. Yleensä tätä ei tarvita: Home Assistant löytää laitteen verkosta itse.",

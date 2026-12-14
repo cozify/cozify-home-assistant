@@ -19,6 +19,10 @@
           "old_entry": "Post"
         }
       },
+      "move_found": {
+        "title": "Flytta {title} från {integration}",
+        "description": "{title} är konfigurerad i integrationen {integration}. Flytta den hit: dess inställningar, enheter och entiteter följer med, och entiteternas id:n är kvar, så historik, instrumentpaneler och automationer fortsätter att fungera.\n\n{title} inaktiveras i {integration} för flytten. Efteråt är den tom där och kan tas bort."
+      },
       "han": {
         "title": "Cozify HAN",
         "description": "Ange IP-adressen till din Cozify HAN. Oftast behövs det inte: Home Assistant hittar mätaren i nätverket själv.",

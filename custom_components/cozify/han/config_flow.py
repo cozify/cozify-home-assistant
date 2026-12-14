@@ -20,6 +20,7 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .pricing import DEFAULTS as PRICE_DEFAULTS, parse_day_month
 from .const import DEFAULT_INTERVAL, DEFAULT_PREFER_SSE, ENTITY_NAMES, KIND, KIND_HAN, NAMES_ENGLISH, NAMES_LANGUAGE
+from .. import takeover
 from .identity import async_find_legacy_entry, unique_id_from_info
 
 _LOGGER = logging.getLogger(__name__)
@@ -102,6 +103,8 @@ class HanFlow:
                     self._abort_if_unique_id_configured(updates={CONF_HOST: host})
                     if self._async_update_legacy_entry(info, host):
                         return self.async_abort(reason="already_configured")
+                    if (old := takeover.old_han_entry(self.hass, info, host)) is not None:
+                        return await self._async_offer_move(old, {CONF_HOST: host})
                     name = (user_input.get("name") or "").strip()
                     return self._create_han(name or han_title(info), host)
 
@@ -139,6 +142,8 @@ class HanFlow:
         self._abort_if_unique_id_configured(updates={CONF_HOST: host})
         if self._async_update_legacy_entry(info, host):
             return self.async_abort(reason="already_configured")
+        if (old := takeover.old_han_entry(self.hass, info, host)) is not None:
+            return await self._async_offer_move(old, {CONF_HOST: host})
         self._host = host
         self._title = han_title(info)
         self._name = info.get("hostname") or name

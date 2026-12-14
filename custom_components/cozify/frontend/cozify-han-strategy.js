@@ -942,7 +942,8 @@ class CozifyHanDashboardStrategy extends HTMLElement {
       tabIcons(views);
       return views;
     };
-    const picked = meters.find((x) => x.entry_id === config.entry_id);
+    // a dashboard that names an entry of the Cozify HAN integration shows the entry it moved to
+    const picked = meters.find((x) => config.entry_id && (x.entry_id === config.entry_id || x.moved_from === config.entry_id));
     // A device marked as a test device is not one of the houses (it can still be picked by its entry).
     if (meters.some((x) => !x.test)) meters = meters.filter((x) => !x.test);
     if (picked || meters.length === 1) {
@@ -1002,7 +1003,33 @@ class CozifyHanStrategyEditor extends HTMLElement {
   }
 }
 
-if (!customElements.get(`ll-strategy-dashboard-${TYPE}`)) {
+// Whether this integration shows the dashboard: it has a Cozify HAN, and the HAN the dashboard names (if it
+// names one) is here, as itself or moved here. The last answer is kept for the editor.
+let ownMeters = false;
+async function showsHere(config, hass) {
+  let meters = [];
+  try {
+    meters = (await hass.callWS({ type: WS })).meters || [];
+  } catch (err) {
+    meters = [];
+  }
+  const id = config && config.entry_id;
+  ownMeters = meters.length > 0 && (!id || meters.some((m) => m.entry_id === id || m.moved_from === id));
+  return ownMeters;
+}
+
+const earlier = customElements.get(`ll-strategy-dashboard-${TYPE}`);
+if (earlier && earlier !== CozifyHanDashboardStrategy) {
+  // The Cozify HAN integration (cozify_han), installed beside this one while its HAN moves here, defined the
+  // same dashboard type first; a type is defined once. This one answers for it once it has a HAN of its own,
+  // and the earlier one keeps answering for a HAN that has not moved yet.
+  const theirs = { generate: earlier.generate.bind(earlier), getConfigElement: earlier.getConfigElement.bind(earlier) };
+  const editorTag = customElements.get(`${TYPE}-strategy-editor`) ? `${TYPE}-strategy-editor-cozify` : `${TYPE}-strategy-editor`;
+  if (!customElements.get(editorTag)) customElements.define(editorTag, CozifyHanStrategyEditor);
+  earlier.generate = async (config, hass) => ((await showsHere(config, hass))
+    ? CozifyHanDashboardStrategy.generate(config, hass) : theirs.generate(config, hass));
+  earlier.getConfigElement = async () => (ownMeters ? document.createElement(editorTag) : theirs.getConfigElement());
+} else if (!earlier) {
   customElements.define(`ll-strategy-dashboard-${TYPE}`, CozifyHanDashboardStrategy);
   customElements.define(`${TYPE}-strategy-editor`, CozifyHanStrategyEditor);
   window.customStrategies = window.customStrategies || [];

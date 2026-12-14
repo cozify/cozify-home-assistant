@@ -25,6 +25,7 @@ from homeassistant.helpers import selector
 from homeassistant.helpers.selector import SelectOptionDict, SelectSelector, SelectSelectorConfig, SelectSelectorMode
 from homeassistant.helpers.service_info.zeroconf import ZeroconfServiceInfo
 
+from .. import takeover
 from ..energy.config_flow import LearningOptions
 from .api import (
     CozifyHubApiError,
@@ -168,6 +169,8 @@ class HubFlow:
         # set up already (or ignored): follow a changed address instead of asking again
         # (a remote entry turns local here: see connection.py)
         self._abort_if_unique_id_configured(updates={CONF_HUB_HOST: host, CONF_CONNECTION_MODE: CONNECTION_MODE_LOCAL})
+        if (old := takeover.old_hub_entry(self.hass, hub_id)) is not None:
+            return await self._async_offer_move(old, {CONF_HUB_HOST: host, CONF_CONNECTION_MODE: CONNECTION_MODE_LOCAL})
         self._hub_version = info.get("version") or None  # before the first _auth(): the version picks the cloud
         self._hub_id = hub_id
         self._found[hub_id] = (host, info)
@@ -525,6 +528,15 @@ class HubFlow:
             updates={CONF_HUB_HOST: host, CONF_CONNECTION_MODE: CONNECTION_MODE_LOCAL,
                      **({CONF_HUB_VERSION: version} if version else {})} if host else None
         )
+        if (old := takeover.old_hub_entry(self.hass, hub_id)) is not None:
+            # what was just checked: the sign-in, and the connection (local at the address, or remote through
+            # the relay chosen); the old entry's own settings come with it
+            connection = ({CONF_HUB_HOST: host, CONF_CONNECTION_MODE: CONNECTION_MODE_LOCAL} if host else
+                          {CONF_HUB_HOST: None, CONF_CONNECTION_MODE: CONNECTION_MODE_CLOUD,
+                           CONF_CLOUD_URL: self._remote_cloud})
+            return await self._async_offer_move(old, {
+                **connection, **({CONF_HUB_VERSION: version} if version else {}),
+                CONF_EMAIL: self._email, CONF_CLOUD_TOKEN: self._cloud_token, CONF_HUB_TOKEN: self._hub_keys[hub_id]})
         name = self._hub_name(hub_id, info)
         return self.async_create_entry(
             title=name,

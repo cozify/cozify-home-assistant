@@ -51,7 +51,7 @@ def unique_id_from_info(info: dict[str, Any] | None) -> str | None:
     return str(mac).lower() if mac else None
 
 
-def _legacy_unique_ids(info: dict[str, Any]) -> set[str]:
+def legacy_unique_ids(info: dict[str, Any]) -> set[str]:
     """What earlier versions used as the unique id of this HAN."""
     ids = set()
     if serial := info.get("serial"):
@@ -67,7 +67,7 @@ def async_find_legacy_entry(hass: HomeAssistant, info: dict[str, Any], host: str
     """An entry for this HAN made by an earlier version: by its serial or MAC as the unique id, or with no
     unique id at all (before 1.4.0) by its device's MAC identifier or its address. An entry in use comes
     before an ignored one, which counts only when asked to."""
-    legacy = _legacy_unique_ids(info)
+    legacy = legacy_unique_ids(info)
     mac = str(info.get("mac") or "").lower()
     candidates = entries(hass, KIND_HAN, ignored=True)
     for entry in candidates:
@@ -112,7 +112,7 @@ def is_another_han(hass: HomeAssistant, entry: ConfigEntry, info: dict[str, Any]
     if mac and known:
         return mac not in known                         # the MAC the device was known by
     if uid and not _UUID_FORM.match(uid):
-        legacy = _legacy_unique_ids(info)
+        legacy = legacy_unique_ids(info)
         return bool(legacy) and uid not in legacy       # a serial or MAC the answer does not report
     return False
 
