@@ -93,7 +93,7 @@ def test_candidate_goes_through_the_same_check():
 
 def test_the_shipped_file_is_valid_and_holds_only_approved_entries():
     shipped = sync.shipped_entries()
-    assert shipped and all(i.get("approved") is True for i in shipped)
+    assert all(i.get("approved") is True for i in shipped)      # the file ships empty until Cozify has reviewed entries
     with patch.object(sync.LIB_DIR.__class__, "read_bytes", side_effect=OSError):
         assert sync.shipped_entries() == []
 
@@ -202,7 +202,7 @@ def test_the_shipped_library_is_valid_and_its_approved_entries_carry_no_personal
     from custom_components.cozify.energy import library_core as core
     from custom_components.cozify.energy.library_sync import LIB_DIR
     items = core.decode((LIB_DIR / "community.json").read_bytes())
-    assert items is not None and items
+    assert items is not None
     assert all(set(i) <= core.FIELDS for i in items)
 
 

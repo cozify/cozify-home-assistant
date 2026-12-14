@@ -83,7 +83,7 @@ want that can send the file to support@cozify.fi instead, and a maintainer adds 
   it itself (for example against the manufacturer's data or measurements it has seen), so it needs no number of
   homes. Such an entry is trusted a little more and matched a little tighter than a community one, and still comes
   after the starter library, the model catalogue and the user's own appliances. A contribution can never carry
-  the flag: only a library file is read with it, and the file is reviewed and signed.
+  the flag: only a library file is read with it. `community.json` ships empty until Cozify has reviewed entries for it.
 - Contributions are **not** merged into the shipped library one by one. A maintainer combines them per type (and
   per model when given) into `nilm/library/community.json` with medians, and only for a profile backed by at
   least three independent contributions.
