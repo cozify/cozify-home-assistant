@@ -33,12 +33,21 @@ class CozifyHubNumber(CozifyHubEntity, NumberEntity):
         self._attr_unique_id = f"hub_{device_id}_set_{definition.key}"
         self._attr_translation_key = definition.translation_key
         self._attr_native_unit_of_measurement = definition.unit
-        self._attr_native_min_value = definition.minimum
-        self._attr_native_max_value = definition.maximum
         self._attr_native_step = definition.step
         self._attr_mode = NumberMode.BOX if definition.box else NumberMode.AUTO
         if definition.temperature:
             self._attr_device_class = NumberDeviceClass.TEMPERATURE
+
+    @property
+    def native_min_value(self) -> float:
+        # a temperature setpoint is not always a room's (a boiler is at 55 °C): the range never excludes the value the device has
+        value = self.native_value
+        return min(self._def.minimum, value) if self._def.temperature and value is not None else self._def.minimum
+
+    @property
+    def native_max_value(self) -> float:
+        value = self.native_value
+        return max(self._def.maximum, value) if self._def.temperature and value is not None else self._def.maximum
 
     @property
     def native_value(self) -> float | None:

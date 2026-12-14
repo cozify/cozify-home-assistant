@@ -244,6 +244,7 @@ async def test_writable_values_are_numbers_and_switches(hass, hub_http):
     assert hass.states.get(ids["hub_dev-speaker_set_playMute"]).state == "off"
     boiler = hass.states.get(ids["hub_dev-boiler_set_setpointTemp"])
     assert (boiler.state, boiler.attributes["unit_of_measurement"], boiler.attributes["step"]) == ("55.5", "°C", 0.5)
+    assert (boiler.attributes["min"], boiler.attributes["max"]) == (5, 55.5)       # the range includes what the device is at
     assert hass.states.get(ids["hub_dev-boiler_set_rwValue"]).attributes["mode"] == "box"
     assert hass.states.get(ids["hub_dev-boiler_set_isOn"]).state == "on"  # a signal output
     await call(hass, "number", "set_value", ids["hub_dev-speaker_set_playVolume"], value=45)

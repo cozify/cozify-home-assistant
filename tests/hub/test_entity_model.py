@@ -275,3 +275,21 @@ async def test_entities_unload_with_the_entry(hass, hub_api):
     assert await hass.config_entries.async_unload(entry.entry_id)
     assert entry.state is ConfigEntryState.NOT_LOADED
     assert hass.states.get("sensor.hall_hall_sensor_temperature").state == "unavailable"
+
+
+def test_a_device_without_readings_yet_gets_its_entities_when_they_arrive():
+    from unittest.mock import MagicMock
+    from custom_components.cozify.hub.entity import setup_device_platform
+    coordinator = MagicMock()
+    coordinator.data = {"devices": {"d1": {}}}
+    listeners = []
+    coordinator.async_add_listener = lambda cb: listeners.append(cb) or (lambda: None)
+    entry = MagicMock(runtime_data=coordinator)
+    add = MagicMock()
+    setup_device_platform(entry, add, lambda c, device_id: ["entity"] if c.data["devices"][device_id].get("state_type") else [])
+    add.assert_not_called()
+    coordinator.data["devices"]["d1"]["state_type"] = "STATE_VALVE"
+    listeners[0]()
+    add.assert_called_once_with(["entity"])
+    listeners[0]()
+    add.assert_called_once()                    # not added twice

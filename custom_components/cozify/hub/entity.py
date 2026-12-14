@@ -44,8 +44,10 @@ def setup_device_platform(entry: ConfigEntry, async_add_entities: AddEntitiesCal
         entities: list[Any] = []
         for device_id in coordinator.data["devices"]:
             if device_id not in added:
-                added.add(device_id)
-                entities.extend(build(coordinator, device_id))
+                built = build(coordinator, device_id)
+                if built:       # a device whose readings are not there yet is looked at again on the next update
+                    added.add(device_id)
+                    entities.extend(built)
         if entities:
             async_add_entities(entities)
 
