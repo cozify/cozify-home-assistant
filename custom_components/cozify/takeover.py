@@ -61,6 +61,9 @@ RUNNING = (ConfigEntryState.LOADED, ConfigEntryState.SETUP_IN_PROGRESS, ConfigEn
 LEARNING_OPTIONS_TAKEN = "learning_options_taken"   # entry.data of a HAN: the old learning options are here
 HAN_DROPPED_OPTIONS = ("appliance_learning", "guide_done")
 HAN_LEARNING_PREFIXES = ("nilm_", "appliance_")
+# Entity keys of a Cozify HAN entry that have another key here (Cozify HAN 1.2's Settings switch for the
+# learning is the learning's own switch here)
+HAN_KEYS = {"setting_appliance_learning": "nilm_learning"}
 
 # --- Cozify HUB ---------------------------------------------------------------------------------------
 
@@ -78,6 +81,8 @@ def han_unique_id(old: ConfigEntry, new: ConfigEntry, uid: str) -> str | None:
     if not uid.startswith(prefix):
         return None
     key = uid[len(prefix):]
+    if key in HAN_KEYS:
+        return f"{new.entry_id}_{HAN_KEYS[key]}"
     if key.startswith(HAN_LEARNING_PREFIXES):
         return None
     return f"{new.entry_id}_{key}"
@@ -124,6 +129,45 @@ def candidates(hass: HomeAssistant) -> list[ConfigEntry]:
     done = imported(hass)
     return [e for domain in OLD_DOMAINS for e in hass.config_entries.async_entries(domain)
             if e.source != SOURCE_IGNORE and e.entry_id not in done]
+
+
+def old_han_entry(hass: HomeAssistant, info: dict, host: str) -> ConfigEntry | None:
+    """The Cozify HAN entry (the old integration) of the HAN that answered at this address, not moved yet: by
+    its uuid, by what earlier releases used as its unique id (serial number, MAC), or, for an entry without a
+    unique id, by its address or its device's MAC."""
+    from .han.identity import legacy_unique_ids, uuid_from_info
+
+    ids = legacy_unique_ids(info)
+    if uuid := uuid_from_info(info):
+        ids.add(uuid)
+    mac = dr.format_mac(str(info["mac"])) if info.get("mac") else None
+    for old in candidates(hass):
+        if old.domain != OLD_HAN_DOMAIN:
+            continue
+        if old.unique_id in ids:
+            return old
+        if old.unique_id is None:
+            # the MAC its device is known by decides; the address only when there is no MAC to compare
+            # (an address can have been given to another HAN since)
+            known = _device_macs(hass, old)
+            if (mac in known) if (mac and known) else old.data.get("host") == host:
+                return old
+    return None
+
+
+def old_hub_entry(hass: HomeAssistant, hub_id: str) -> ConfigEntry | None:
+    """The Cozify HUB entry (the old integration) of this hub, not moved yet."""
+    return next((old for old in candidates(hass) if old.domain == OLD_HUB_DOMAIN
+                 and hub_id in (old.unique_id, old.data.get("hub_id"))), None)
+
+
+def _device_macs(hass: HomeAssistant, old: ConfigEntry) -> set[str]:
+    """The MAC addresses an old entry's devices are known by (as a connection, or as an identifier)."""
+    macs: set[str] = set()
+    for device in dr.async_entries_for_config_entry(dr.async_get(hass), old.entry_id):
+        macs |= {dr.format_mac(v) for kind, v in device.connections if kind == dr.CONNECTION_NETWORK_MAC}
+        macs |= {dr.format_mac(str(v)) for _domain, v in device.identifiers if str(v).count(":") == 5}
+    return macs
 
 
 def still_running(old: ConfigEntry) -> bool:
@@ -297,6 +341,10 @@ def _async_move(hass: HomeAssistant, old: ConfigEntry, entry: ConfigEntry) -> in
             else:
                 device_id = entity.device_id      # left as it is: moved with that device when it is imported
         _move_entity(ent_reg, entity, entry, unique_id, device_id)
+        if (old.domain == OLD_HAN_DOMAIN and entity.unique_id.removeprefix(f"{old.entry_id}_") in HAN_KEYS
+                and entity.hidden_by is er.RegistryEntryHider.INTEGRATION):
+            # hidden there because the Settings tab showed it; here it is the learning's own switch, shown
+            ent_reg.async_update_entity(entity.entity_id, hidden_by=None)
         moved += 1
     for old_device_id, new_id in (*new_devices.items(), *foreign.items()):
         if (device := dev_reg.async_get(old_device_id)) is not None:

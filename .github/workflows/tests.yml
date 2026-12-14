@@ -61,3 +61,6 @@ jobs:
 
       - name: "Run every button-card template of the appliance learning dashboard"
         run: node tests/js/run-energy-templates.mjs
+
+      - name: "The Cozify HAN dashboard type beside the old Cozify HAN integration"
+        run: node tests/js/run-han-coexist.mjs
