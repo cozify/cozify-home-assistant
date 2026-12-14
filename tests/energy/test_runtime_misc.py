@@ -605,3 +605,17 @@ async def test_an_appliance_picked_for_a_change_closes_by_itself(hass, mock_mete
     async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=nilm_runtime.EDIT_OPEN_S + 1))
     await hass.async_block_till_done()
     assert rt.editing == {"name": None, "new": "", "make": "", "model": "", "type": "other"}
+
+
+def test_a_measured_charger_has_its_uses_today_without_any_recognised_cycle():
+    from custom_components.cozify.energy.nilm.meters import RUN_GAP_S, Meters
+    meters = Meters()
+    m = meters.add("sensor.car_power", "Car charger", role="charger")
+    for t0, t1 in ((1000.0, 2000.0), (2000.0 + RUN_GAP_S - 10, 5000.0), (9000.0 + RUN_GAP_S, 10000.0)):
+        m.watts = 10000.0
+        m.note_use(t0, t1, 10000.0 * (t1 - t0) / 3600.0)
+        m.watts = 0.0
+    # a short pause is the same use; the third starts after a long pause: another
+    assert m.runs == 2 and m.run_start == 9000.0 + RUN_GAP_S and m.run_end == 10000.0
+    meters.reset_energy()
+    assert m.runs == 0

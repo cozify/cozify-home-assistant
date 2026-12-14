@@ -427,6 +427,7 @@ async def test_backfill_counts_today_and_survives_every_bonus_failing(hass, mock
     assert plug.wh == pytest.approx(1000.0 * 600.0 / 3600.0, rel=0.01)
     assert plug.cost == pytest.approx(plug.wh / 1000.0 * 0.2, rel=0.01)
     assert plug.peak == 1000.0
+    assert plug.runs == 1 and plug.run_start == pytest.approx(t0) and plug.run_end == pytest.approx(t0 + 600)
     warned = [r.getMessage() for r in caplog.records
               if r.levelno == logging.WARNING and r.name == "custom_components.cozify.energy.nilm_runtime"]
     assert len(warned) == 4                              # fridges, series, past days, chargers: one each

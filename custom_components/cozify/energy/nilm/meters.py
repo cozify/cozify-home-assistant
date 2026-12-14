@@ -38,6 +38,7 @@ COUNTER_MIN_KWH = 0.02      # two energy counters above this that both moved ...
 COUNTER_MOVE_KWH = 0.001    # ... by at least this since the last reading ...
 COUNTER_TOL = (0.002, 0.02) # ... and read the same (max(0.002 kWh, 2 %)) are one load too
 SAME_TOL = (2.0, 0.02)      # ... to the same value (max(2 W, 2 %)) show one load: indoor units of one outdoor unit
+RUN_GAP_S = 1200.0          # a pause this short in a metered device's power is the same use
 RUNNING_W = 30.0            # a metered device counts as running above this ...
 SETTLE_S = 300.0            # readings this soon after start-up are the starting level, not changes
 STANDBY_STEP_W = 25.0       # a standby level wanders a little; less than this (or 30 %) is not a change
@@ -80,6 +81,18 @@ class Meter:
     short: int = 0              # ... and how many times it fell back within a minute of one
     wh: float = 0.0             # energy today
     cost: float = 0.0           # cost today (main currency unit)
+    runs: int = 0               # uses today: stretches of drawing power, a pause shorter than RUN_GAP_S is no new use
+    run_start: float = 0.0
+    run_end: float = 0.0
+    run_wh: float = 0.0
+
+    def note_use(self, t0: float, t1: float, wh: float) -> None:
+        """Power was drawn from t0 to t1: one more use, or the same use going on."""
+        if self.watts < RUNNING_W:
+            return
+        if self.runs == 0 or t0 - self.run_end > RUN_GAP_S:
+            self.runs, self.run_start, self.run_wh = self.runs + 1, t0, 0.0
+        self.run_end, self.run_wh = t1, self.run_wh + wh
 
     @property
     def mirror(self) -> bool:
@@ -182,6 +195,7 @@ class Meters:
                 if m.watts > 0:
                     real = m.watts * m.scale()
                     m.wh += real * hours
+                    m.note_use(self._last_ts, ts, real * hours)
                     if price is not None:
                         m.cost += real * hours / 1000.0 * price / 100.0
         self._last_ts = ts
@@ -390,6 +404,7 @@ class Meters:
         self.base_w = None
         for m in self.meters.values():
             m.wh, m.cost = 0.0, 0.0
+            m.runs, m.run_start, m.run_end, m.run_wh = 0, 0.0, 0.0, 0.0
 
     def changing(self, ts: float, window: float = CHANGING_WINDOW_S) -> str | None:
         """Name of a subtracted device that changed power close to ts (its sensor may lag)."""

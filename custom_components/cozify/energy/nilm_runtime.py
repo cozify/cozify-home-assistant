@@ -30,7 +30,7 @@ from .nilm.engine import BIG_W
 from . import describe, household
 from .nilm.history import context_changes, context_state, on_spans, resample, to_float
 from .nilm import series as series_mod
-from .nilm.meters import LATE_WINDOW_S, Meters, TrendTracker, cycle_bucket
+from .nilm.meters import LATE_WINDOW_S, Meter as DeviceMeter, Meters, TrendTracker, cycle_bucket
 from .nilm.signatures import name_fits
 from .nilm.store import signature_id
 from .contribute import async_export
@@ -944,6 +944,16 @@ class NilmRuntime:
             self.period_rows[key] = {r["name"]: r for r in every}     # every appliance, for its own details
         return out
 
+    def run_of(self, name: str) -> dict:
+        """An appliance's uses today: from its recognised cycles, or from the power of the device that measures it."""
+        run = self.runs.get(name)
+        if run:
+            return run
+        m = self.metered_appliances().get(name)
+        if m is not None and m.runs:
+            return {"count": m.runs, "start": m.run_start, "end": m.run_end, "wh": m.run_wh}
+        return {}
+
     def period_kwh(self, key: str, name: str) -> float:
         """An appliance's energy over the last 7 days or this month (0 when it is not in the table)."""
         shown = {r["name"] for r in ((self.history or {}).get(key) or {}).get("appliances", [])}
@@ -1512,10 +1522,13 @@ class NilmRuntime:
                 points.append((max(ts, start.timestamp()), 0.0 if value is None else
                                (value * 1000.0 if unit == "kw" else value)))
             wh = cost = peak = 0.0
+            seen_runs = DeviceMeter(eid, m.name)
             for (t0, w), (t1, _) in zip(points, [*points[1:], (now, 0.0)]):
                 if w <= 0 or t1 <= t0:
                     continue
                 part = w * (t1 - t0) / 3600.0
+                seen_runs.watts = w * m.scale()
+                seen_runs.note_use(t0, t1, part * m.scale())
                 wh += part
                 peak = max(peak, w)
                 price = self.price_at(t0) if self.price_at else None
@@ -1523,6 +1536,9 @@ class NilmRuntime:
                     cost += part / 1000.0 * price / 100.0
             if wh > m.wh:                      # the recorder saw the whole day; live counting only part of it
                 m.wh, m.cost = wh, max(m.cost, cost)
+            if seen_runs.runs >= max(1, m.runs):
+                m.runs, m.run_start, m.run_end, m.run_wh = (seen_runs.runs, seen_runs.run_start,
+                                                            seen_runs.run_end, seen_runs.run_wh)
             m.peak = max(m.peak, peak)
             done += 1
         _LOGGER.info("Today's energy of %s measured devices read from history", done)
