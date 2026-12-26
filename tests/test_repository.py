@@ -32,6 +32,12 @@ def test_the_checks_catch_what_they_should():
     assert not pr_check.TOOL_TRAILERS.search("Fix\n\nCo-Authored-By: A Person <a@example.com>\n")
 
 
+def test_a_pull_request_goes_to_main_or_a_next_branch():
+    allowed = pr_check.BASE_BRANCH.fullmatch
+    assert all(allowed(branch) for branch in ("main", "feature/next-0", "feature/next-12"))
+    assert not any(allowed(branch) for branch in ("feature/next", "feature/next-0-fix", "feature/hub", "release/1.0", "mainline"))
+
+
 def test_the_marketplace_installs_the_release_zip():
     """hacs.json names the ZIP, and the Release workflow builds exactly that file from the integration folder."""
     hacs = json.loads((_ROOT / "hacs.json").read_text())
