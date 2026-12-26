@@ -15,7 +15,7 @@ from homeassistant.helpers import label_registry as lr
 from custom_components.cozify import takeover
 from custom_components.cozify.energy import takeover as learning
 from custom_components.cozify.config_flow import CozifyConfigFlow
-from custom_components.cozify.const import DOMAIN, MOVED_FROM, TAKEOVER
+from custom_components.cozify.const import DOMAIN, EFFECT_TARIFF_NAMES, MOVED_FROM, TAKEOVER
 
 from .common import MockConfigEntry
 from .han.conftest import HAN_INFO, HOST, mock_han  # noqa: F401 - the fixture
@@ -213,6 +213,56 @@ async def test_the_alarm_settings_of_the_old_han_come_along(hass, mock_han, hass
     await hass.async_block_till_done()
     alarms = entry.runtime_data.alarms.alarms
     assert (alarms.warn_pct, alarms.effect_limit_w) == (85.0, 6000.0)
+
+
+ALARM_ENTITIES = {"alarm_effect": "binary_sensor.cozify_han_effect_tariff_alarm",
+                  "setting_alarm_effect_limit_w": "number.cozify_han_effect_tariff_limit",
+                  "setting_alarm_periods": "number.cozify_han_effect_tariff_periods"}
+
+
+def _alarm_names(hass, entry):
+    """What the three entities are called, by key: the entity id and the name the integration gives."""
+    reg = er.async_get(hass)
+    ids = {key: reg.async_get_entity_id(old_id.split(".")[0], DOMAIN, f"{entry.entry_id}_{key}")
+           for key, old_id in ALARM_ENTITIES.items()}
+    return ids, [reg.async_get(entity_id).original_name for entity_id in ids.values()]
+
+
+async def test_the_effect_tariff_entities_of_cozify_han_1_2_keep_their_names(hass, mock_han):  # noqa: F811
+    mock_han()
+    old, device, _area = _old_han(hass, options={"entity_names": "english"})
+    reg = er.async_get(hass)
+    for key, entity_id in ALARM_ENTITIES.items():
+        domain, object_id = entity_id.split(".")
+        reg.async_get_or_create(domain, "cozify_han", f"{HAN_ID}_{key}", config_entry=old, device_id=device.id,
+                                suggested_object_id=object_id, disabled_by=er.RegistryEntryDisabler.CONFIG_ENTRY)
+    entry = await _moved(hass, HAN_ID)
+    english = ["Effect Tariff Alarm", "Effect Tariff Limit", "Effect Tariff Periods"]
+    assert _alarm_names(hass, entry) == (ALARM_ENTITIES, english)
+    assert await hass.config_entries.async_reload(entry.entry_id)       # and after every later start
+    await hass.async_block_till_done()
+    assert _alarm_names(hass, entry) == (ALARM_ENTITIES, english)
+    # the language of Home Assistant, and back to English
+    hass.config.language = "fi"
+    hass.config_entries.async_update_entry(entry, options={**entry.options, "entity_names": "language"})
+    await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert _alarm_names(hass, entry) == (ALARM_ENTITIES,
+                                         ["Tehomaksuhälytys", "Tehomaksun raja", "Tehomaksu, vartteja"])
+    hass.config_entries.async_update_entry(entry, options={**entry.options, "entity_names": "english"})
+    await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert _alarm_names(hass, entry) == (ALARM_ENTITIES, english)
+
+
+async def test_a_han_moved_from_a_release_without_the_alarms_gets_the_new_names(hass, mock_han):  # noqa: F811
+    mock_han()
+    _old_han(hass)
+    entry = await _moved(hass, HAN_ID)
+    ids, names = _alarm_names(hass, entry)
+    assert names == ["Demand Charge Alarm", "Demand Charge Limit", "Demand Charge Periods"]
+    assert ids["alarm_effect"] == "binary_sensor.cozify_han_demand_charge_alarm"
+    assert EFFECT_TARIFF_NAMES not in entry.data
 
 
 async def test_a_loaded_old_entry_is_refused_in_the_form(hass, mock_han):  # noqa: F811
@@ -477,6 +527,33 @@ def test_an_old_hub_is_recognised_by_its_hub_id(hass):
 
 
 # --- a HAN behind a hub: one device -------------------------------------------------------------------
+
+async def test_hub_reloading_during_han_move_keeps_learning_switch_ids(hass, mock_han, hub_api):
+    from custom_components.cozify import han
+
+    mock_han()
+    hub_api["get_devices"].return_value = {**DEVICES, "dev-han": HAN_READER}
+    _, device, _ = _old_han(hass)
+    _old_hub(hass, han_device=device)
+    hub = await _moved(hass, HUB_ENTRY)
+    reg = er.async_get(hass)
+    switches = {key: reg.async_get_entity_id("switch", DOMAIN, f"hub_dev-han_{key}")
+                for key in ("nilm_learning", "nilm_show_in_dashboard")}
+    assert all(switches.values())
+
+    async def unload_during_move(hass, entry):
+        # The hub has no runtime data during a reload. Only the hub knew the reader's UUID.
+        assert await hass.config_entries.async_unload(hub.entry_id)
+        await takeover.async_take_over(hass, entry)
+
+    with patch.object(han, "async_take_over", unload_during_move):
+        direct = await _moved(hass, HAN_ID)
+    assert await hass.config_entries.async_setup(hub.entry_id)
+    await hass.async_block_till_done()
+    for key, entity_id in switches.items():
+        assert reg.async_get_entity_id("switch", DOMAIN, f"{direct.entry_id}_{key}") == entity_id
+        assert reg.async_get_entity_id("switch", DOMAIN, f"hub_dev-han_{key}") is None
+
 
 @pytest.mark.parametrize("han_first", [True, False])
 @pytest.mark.parametrize("match", ["uuid", "serial"])

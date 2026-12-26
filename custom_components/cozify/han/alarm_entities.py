@@ -8,7 +8,7 @@ from homeassistant.const import EntityCategory
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
-from ..const import MOVED_FROM, OLD_HAN_DOMAIN
+from ..const import EFFECT_TARIFF_NAMES, MOVED_FROM, OLD_HAN_DOMAIN
 from .alarms import EVENT, Alarms
 from .const import DOMAIN
 from .entity import CozifyBaseEntity
@@ -81,6 +81,11 @@ class AlarmRuntime:
         self._write()
 
 
+def _effect_name(entry, what: str) -> str:
+    """The English name: an entry that brought these entities from Cozify HAN 1.2 keeps the name they had."""
+    return f"{'Effect Tariff' if entry.data.get(EFFECT_TARIFF_NAMES) else 'Demand Charge'} {what}"
+
+
 class _Base(CozifyBaseEntity):
     _attr_should_poll = False
 
@@ -126,7 +131,7 @@ class EffectAlarm(_Base, BinarySensorEntity):
     _attr_device_class = BinarySensorDeviceClass.PROBLEM
 
     def __init__(self, coordinator, entry, info, runtime) -> None:
-        super().__init__(coordinator, entry, info, runtime, "alarm_effect", "Demand Charge Alarm",
+        super().__init__(coordinator, entry, info, runtime, "alarm_effect", _effect_name(entry, "Alarm"),
                          "mdi:chart-bell-curve-cumulative")
 
     @property
@@ -169,7 +174,7 @@ def alarm_entities(coordinator, entry, info, runtime):
 def alarm_numbers(coordinator, entry, info, runtime):
     return [AlarmNumber(coordinator, entry, info, runtime, "warn_pct", "Alarm Warning Level", "mdi:alert-outline",
                         50, 99, 1, "%"),
-            AlarmNumber(coordinator, entry, info, runtime, "effect_limit_w", "Demand Charge Limit", "mdi:gauge",
+            AlarmNumber(coordinator, entry, info, runtime, "effect_limit_w", _effect_name(entry, "Limit"), "mdi:gauge",
                         0, 50, 0.1, "kW", 1000.0),
-            AlarmNumber(coordinator, entry, info, runtime, "periods", "Demand Charge Periods", "mdi:timer-sand",
+            AlarmNumber(coordinator, entry, info, runtime, "periods", _effect_name(entry, "Periods"), "mdi:timer-sand",
                         1, 8, 1, "x 15 min")]

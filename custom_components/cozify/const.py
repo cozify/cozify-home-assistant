@@ -32,6 +32,9 @@ KINDS = (KIND_HAN, KIND_HUB, KIND_ENERGY)
 
 # Entity names (docs/ENTITY_NAMES_STANDARD.md): the option `entity_names` of every kind, English by default.
 ENTITY_NAMES = "entity_names"
+# entry.data of a HAN whose alarm entities came from Cozify HAN 1.2: they keep the English name they had there
+# ("Effect Tariff Alarm"); every other entry has "Demand Charge Alarm" (takeover.py, han/alarm_entities.py).
+EFFECT_TARIFF_NAMES = "effect_tariff_names"
 NAMES_ENGLISH = "english"
 NAMES_LANGUAGE = "language"
 

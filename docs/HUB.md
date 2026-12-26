@@ -147,9 +147,10 @@ See [UI_STANDARD.md](UI_STANDARD.md).
 the hub, and a report file with the full data. Nothing is sent from Home Assistant: you read the mail and the file,
 and your own mail app sends them. The form asks **What is it about?** (a device, a device type that is not supported
 well, rules, scenes, wrong values, the connection, the dashboard or something else), **When did it happen?** and
-**What happened?**. The hub's ID is sent on purpose, so that support can find the hub; other serial numbers, network
-and MAC addresses, keys, mail addresses, entity ids and the names of rooms, devices, rules and scenes are not (they
-are written as device 1, rule 1 and so on). A new kind of device that works badly is reported the same way: choose
+**What happened?**. Your description appears unchanged in the message. The integration omits the hub ID from the
+data it collects because the ID contains the hub's MAC address. It also omits serial numbers, network and MAC
+addresses, keys, mail addresses and entity IDs. It replaces room, device, rule and scene names with labels such
+as device 1 and rule 1. A new kind of device that works badly is reported the same way: choose
 *A device type that is not supported well*, and the report carries what the hub says about it.
 
 ## Actions and triggers

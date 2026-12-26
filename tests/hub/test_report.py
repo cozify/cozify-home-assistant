@@ -1,9 +1,9 @@
-"""Report a problem with a hub: the mail and the file in the shared layout, the hub ID on purpose, nothing else private."""
+"""Report a problem with a hub: the mail and the file in the shared layout, nothing private."""
 import json
 import logging
 import re
 import time
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
 import pytest
 from homeassistant.data_entry_flow import FlowResultType
@@ -40,26 +40,26 @@ async def _made(hass, hub_api, area="devices", text="The light does not answer."
     return entry, await report.async_build(hass, entry, area, "day", text), secret_key
 
 
-async def test_the_report_sends_the_hub_id_and_nothing_else_private(hass, hub_api):
+async def test_the_report_has_nothing_private_not_even_the_hub_id(hass, hub_api):
     entry, made, key = await _made(hass, hub_api)
     body, file_text = _body(made), _file(hass)[1]
     assert made["subject"].startswith("Cozify HUB HomeAssistant: devices (") and made["fits"]
     assert made["mailto"].startswith("mailto:support@cozify.fi?")
-    assert body.splitlines()[0].endswith(f"· Hub ID {HUB_ID}")                       # on purpose
     assert "What happened:\nThe light does not answer." in body                      # the user's words, unchanged
     got = made["report"]
     assert got["schema"] == problem_report.SCHEMA and got["product"] == "hub" and got["kind"] == "problem"
-    assert got["data"]["hub_id"] == HUB_ID and list(got["data"])[0] == "hub_id"
+    assert "hub_id" not in got["data"]
     whole = body + file_text + json.dumps(got, ensure_ascii=False)
-    assert whole.count(HUB_ID) >= 3 and report.BEGIN not in body
-    # take the hub ID out: nothing else private is left anywhere
-    rest = whole.replace(HUB_ID, "")
-    for private in (SECRET_NAME, HUB_IP, MAC, MAC.upper(), OTHER_UUID, "user@example.com", key, "cloud-token",
+    assert report.BEGIN not in body
+    sent = unquote(made["mailto"]) + made["subject"] + whole
+    assert "Hub ID" not in sent
+    # the hub's id ends with its MAC address: neither is anywhere, the log lines that had the id included
+    for private in (HUB_ID, HUB_ID.rsplit("-", 1)[-1], SECRET_NAME, HUB_IP, MAC, MAC.upper(), OTHER_UUID, "user@example.com", key, "cloud-token",
                     "dev-light", "dev-vu", "room-1", "scene-1", "rule-1", entry.entry_id, "wifiSsid", "NeighbourNet"):
-        assert private not in rest, private
-    assert not re.search(r"(?<!\w)Loft(?!\w)", rest)                                  # the short room name, whole word
-    assert "[name]" in rest or "<name>" in rest
-    assert re.search(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", rest) is None
+        assert private not in sent, private
+    assert not re.search(r"(?<!\w)Loft(?!\w)", sent)                                  # the short room name, whole word
+    assert "[name]" in sent or "<name>" in sent
+    assert re.search(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", sent) is None
 
 
 async def test_the_summary_has_the_hub_counts_by_type_unreachable_devices_and_the_newest_log_first(hass, hub_api):
@@ -142,13 +142,13 @@ async def test_a_hub_that_is_not_connected_still_reports(hass):
     entry.add_to_hass(hass)
     made = await report.async_build(hass, entry, "connection", "hour", "No connection")
     body = _body(made)
-    assert "not connected" in body and "read-only access" in body and f"Hub ID {HUB_ID}" in body
+    assert "not connected" in body and "read-only access" in body and HUB_ID not in body
     assert "Unreachable devices" not in body and "Devices:" not in body
     assert made["report"]["data"]["loaded"] is False and made["report"]["data"]["options"] == {"read_only": True}
     assert HUB_IP not in body and "Home hub" not in body
     no_id = MockConfigEntry(domain=DOMAIN, data={"kind": "hub"})
     no_id.add_to_hass(hass)
-    assert "Hub ID unknown" in _body(await report.async_build(hass, no_id, "other", "day", "x"))
+    assert "not connected" in _body(await report.async_build(hass, no_id, "other", "day", "x"))
 
 
 async def test_a_failed_poll_is_reported_without_the_address(hass, hub_api):
