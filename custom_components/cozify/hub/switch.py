@@ -35,7 +35,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry,
         device = coordinator.data["devices"][device_id]
         entities: list[Any] = []
         # sockets and relays; lights, shutters, thermostats and ventilation units have their own platforms
-        if (device.get("state_type") not in OWN_PLATFORM and device_id not in coordinator.han_links
+        # (a device without a state yet may be any of them: it is looked at again when the state comes)
+        if (device.get("state_type") and device["state_type"] not in OWN_PLATFORM and device_id not in coordinator.han_links
                 and (device.get("state_type") == "STATE_SOCKET" or "ON_OFF" in device.get("capabilities", []))):
             entities.append(CozifyHubSwitch(coordinator, device_id))
         entities += [CozifyHubControlSwitch(coordinator, device_id, d)

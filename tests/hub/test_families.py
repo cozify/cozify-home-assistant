@@ -416,3 +416,18 @@ async def test_a_change_of_what_only_the_raw_state_holds_reaches_the_entities(ha
     revision = entry.runtime_data.data["revision"]
     await poll(hass)  # nothing changed: nothing counted
     assert entry.runtime_data.data["revision"] == revision
+
+
+async def test_a_lamp_listed_before_its_state_and_abilities_becomes_one_dimmable_light(hass, hub_http):
+    bare = {"id": "dev-lamp", "name": "Lamp", "capabilities": {"values": ["ON_OFF"]}}
+    entry = await setup(hass, hub_http, {"dev-lamp": bare})
+    assert "hub_dev-lamp" not in ids_of(hass, entry)                        # a lamp or a socket: not known yet
+    known = {**bare, "state": {"type": "STATE_LIGHT", "isOn": True, "reachable": True}}
+    hub_http.answers["devices"] = {**DEVICES, "dev-lamp": known}
+    await poll(hass)
+    entity_id = ids_of(hass, entry)["hub_dev-lamp"]
+    assert entity_id.startswith("light.") and hass.states.get(entity_id).attributes["supported_color_modes"] == ["onoff"]
+    hub_http.answers["devices"] = {**DEVICES, "dev-lamp": {**known, "capabilities": {"values": ["ON_OFF", "BRIGHTNESS"]}}}
+    await poll(hass)
+    assert hass.states.get(entity_id).attributes["supported_color_modes"] == ["brightness"]
+    assert not [e for e in hass.states.async_entity_ids("switch") if "lamp" in e]

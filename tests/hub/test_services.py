@@ -144,6 +144,10 @@ async def test_a_custom_rule_is_deployed_from_source_or_a_file(hass, hub, tmp_pa
         hass.config.allowlist_external_dirs = {str(tmp_path)}
         await run(hass, "deploy_custom_rule", {"file": str(path), "turn_on": False, "preserve_instances": False})
         assert deploy.await_args.args[1] == SOURCE and deploy.await_args.kwargs["turn_on"] is False
+        for unreadable in (tmp_path / "missing.py", tmp_path):
+            with pytest.raises(ServiceValidationError) as err:
+                await run(hass, "deploy_custom_rule", {"file": str(unreadable)})
+            assert err.value.translation_key == "file_not_read"
         with pytest.raises(ServiceValidationError) as err:
             await run(hass, "deploy_custom_rule", {})
         assert err.value.translation_key == "no_rule_source"

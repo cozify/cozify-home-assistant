@@ -178,7 +178,10 @@ def async_register_services(hass: HomeAssistant) -> None:
                 raise _fail("no_rule_source")
             if not hass.config.is_allowed_path(path):
                 raise _fail("path_not_allowed", path=str(path))
-            source = await hass.async_add_executor_job(_read_file, path)
+            try:
+                source = await hass.async_add_executor_job(_read_file, path)
+            except (OSError, ValueError) as err:  # missing, a folder, not readable or not text
+                raise _fail("file_not_read", path=str(path)) from err
         result = await _hub(deploy_custom_rule(
             coordinator.api, source, preserve_instances=call.data["preserve_instances"],
             turn_on=call.data["turn_on"], new_instance_config=call.data.get("instance")))
