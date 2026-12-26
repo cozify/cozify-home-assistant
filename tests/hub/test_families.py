@@ -244,7 +244,7 @@ async def test_writable_values_are_numbers_and_switches(hass, hub_http):
     assert hass.states.get(ids["hub_dev-speaker_set_playMute"]).state == "off"
     boiler = hass.states.get(ids["hub_dev-boiler_set_setpointTemp"])
     assert (boiler.state, boiler.attributes["unit_of_measurement"], boiler.attributes["step"]) == ("55.5", "°C", 0.5)
-    assert (boiler.attributes["min"], boiler.attributes["max"]) == (5, 55.5)       # the range includes what the device is at
+    assert (boiler.attributes["min"], boiler.attributes["max"]) == (5, 80)       # hot water, not a room
     assert hass.states.get(ids["hub_dev-boiler_set_rwValue"]).attributes["mode"] == "box"
     assert hass.states.get(ids["hub_dev-boiler_set_isOn"]).state == "on"  # a signal output
     await call(hass, "number", "set_value", ids["hub_dev-speaker_set_playVolume"], value=45)
@@ -261,6 +261,19 @@ async def test_writable_values_are_numbers_and_switches(hass, hub_http):
         state_cmd("dev-speaker", type="STATE_SPEAKER", recMute=False),
         state_cmd("dev-boiler", type="STATE_SETPOINT_TEMPERATURE", isOn=False),
     ]
+
+
+async def test_a_lowered_water_setpoint_can_be_raised_again(hass, hub_http):
+    entry = await setup(hass, hub_http, {"dev-boiler": SETPOINTS})
+    entity_id = ids_of(hass, entry)["hub_dev-boiler_set_setpointTemp"]
+    hub_http.answers["devices"] = {**DEVICES, "dev-boiler": {**SETPOINTS, "state": {**SETPOINTS["state"], "setpointTemp": 30}}}
+    await poll(hass)
+    assert (hass.states.get(entity_id).state, hass.states.get(entity_id).attributes["max"]) == ("30.0", 80)
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert hass.states.get(entity_id).attributes["max"] == 80
+    await call(hass, "number", "set_value", entity_id, value=60)
+    assert hub_http.commands()[-1] == state_cmd("dev-boiler", type="STATE_SETPOINT_TEMPERATURE", setpointTemp=60.0)
 
 
 async def test_a_value_that_is_not_a_number_is_unknown(hass, hub_http):

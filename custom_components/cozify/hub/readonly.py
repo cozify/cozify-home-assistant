@@ -25,7 +25,7 @@ from .controls import AIRCON_MODES, FAN_SPEEDS, VU_MODES, ControlDef, control_de
 from .cover import cover_position
 from .coordinator import CozifyHubCoordinator
 from .entity import CozifyHubEntity, CozifyHubLevelEntity, RuleNameMixin
-from .valve import valve_position
+from .valve import PercentScaleEntity
 
 # Read-only mode loads only these platforms; the switch platform holds just the read-only switch itself (and the
 # appliance learning switches of the meters). Select, text and button are only the appliance learning's, which
@@ -134,20 +134,16 @@ class CoverPositionSensor(_Mirror):
         return cover_position(self._state.get("liftPct"), self._invert)
 
 
-class ValveOpeningSensor(_Mirror):
+class ValveOpeningSensor(PercentScaleEntity, _Mirror):
     _attr_native_unit_of_measurement = PERCENTAGE
     _attr_icon = "mdi:valve"
 
     def __init__(self, coordinator: CozifyHubCoordinator, device_id: str) -> None:
         super().__init__(coordinator, device_id, "valve_opening", "valve_opening")
-        self._percent_scale = False
 
     @property
     def native_value(self) -> int | None:
-        raw = self._state.get("openPct")
-        if isinstance(raw, (int, float)) and raw > 1:
-            self._percent_scale = True
-        return valve_position(raw, self._percent_scale)
+        return self._position(self._state.get("openPct"))
 
 
 class VentilationModeSensor(_Mirror):

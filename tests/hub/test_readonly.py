@@ -38,6 +38,17 @@ async def test_a_read_only_entry_loads_only_what_reports(hass, hub_http):
     assert hub_http.commands() == []
 
 
+async def test_a_percent_valve_keeps_its_scale_over_a_restart(hass, hub_http):
+    """1 on a valve that counts 0-100 is 1 %, not fully open, also after a restart."""
+    entry = await setup(hass, hub_http, {"dev-rad": PERCENT_VALVE}, read_only=True)
+    entity_id = ids_of(hass, entry)["hub_dev-rad_valve_opening"]
+    assert hass.states.get(entity_id).state == "40"
+    hub_http.answers["devices"] = {**DEVICES, "dev-rad": {**PERCENT_VALVE, "state": {"type": "STATE_VALVE", "openPct": 1}}}
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert hass.states.get(entity_id).state == "1"
+
+
 async def test_what_controlled_something_is_shown_as_a_sensor(hass, hub_http):
     entry = await setup(hass, hub_http, EVERYTHING, rules={"rule-1": RULE}, read_only=True)
     ids = ids_of(hass, entry)
