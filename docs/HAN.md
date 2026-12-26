@@ -96,7 +96,8 @@ Every change of level fires the event `cozify_alarm` with `entry_id`, `alarm` (`
 numbers behind it (`phase_a`, `fuse_a`, `percent` for the fuse; `projected_w`, `limit_w`, `window_average_w`,
 `periods` for the effect tariff). Use it as the trigger of an automation to send a notification.
 
-The limits are also numbers (*Alarm Warning Level*, *Demand Charge Limit*, *Demand Charge Periods*). Like the other
+The limits are also numbers (*Alarm Warning Level*, *Demand Charge Limit*, *Demand Charge Periods*). A HAN moved from Cozify HAN 1.2
+keeps the names these had there: *Effect Tariff Alarm*, *Effect Tariff Limit* and *Effect Tariff Periods*. Like the other
 settings entities (*Update Interval*, the four price extras, *Advanced Dashboard*, *Live Stream*) they are hidden in
 the device view by default; the dashboard's Settings tab uses them and so can automations.
 

@@ -47,8 +47,8 @@ from homeassistant.helpers.entity import entity_sources
 
 from .common import device_entry_ids, release_device
 from .const import (
-    DOMAIN, ENTITY_NAMES, KIND, KIND_HAN, KIND_HUB, MOVED_FROM, NAMES_ENGLISH, NAMES_LANGUAGE, OLD_HAN_DOMAIN,
-    OLD_HUB_DOMAIN, TAKEOVER,
+    DOMAIN, EFFECT_TARIFF_NAMES, ENTITY_NAMES, KIND, KIND_HAN, KIND_HUB, MOVED_FROM, NAMES_ENGLISH,
+    NAMES_LANGUAGE, OLD_HAN_DOMAIN, OLD_HUB_DOMAIN, TAKEOVER,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -67,6 +67,10 @@ HAN_LEARNING_PREFIXES = ("nilm_", "appliance_")
 # Entity keys of a Cozify HAN entry that have another key here (Cozify HAN 1.2's Settings switch for the
 # learning is the learning's own switch here)
 HAN_KEYS = {"setting_appliance_learning": "nilm_learning"}
+
+# The entities Cozify HAN 1.2 names "Effect Tariff ..."
+EFFECT_TARIFF_ENTITIES = (("binary_sensor", "alarm_effect"), ("number", "setting_alarm_effect_limit_w"),
+                          ("number", "setting_alarm_periods"))
 
 # --- Cozify HUB ---------------------------------------------------------------------------------------
 
@@ -181,7 +185,7 @@ def still_running(old: ConfigEntry) -> bool:
 def import_entry(old: ConfigEntry) -> tuple[dict, dict]:
     """The new entry's data and options from an old entry, as the old integration's latest release has them."""
     kind = OLD_DOMAINS[old.domain]
-    data = {k: v for k, v in old.data.items() if k not in (KIND, MOVED_FROM, TAKEOVER)}
+    data = {k: v for k, v in old.data.items() if k not in (KIND, MOVED_FROM, TAKEOVER, EFFECT_TARIFF_NAMES)}
     options = dict(old.options)
     if kind == KIND_HAN:
         from .energy.const import HISTORY_STEP
@@ -313,7 +317,19 @@ async def async_take_over(hass: HomeAssistant, entry: ConfigEntry) -> None:
         if left:
             raise ConfigEntryNotReady(translation_domain=DOMAIN, translation_key="old_still_loaded",
                                       translation_placeholders={"title": old.title})
-    hass.config_entries.async_update_entry(entry, data={k: v for k, v in entry.data.items() if k != TAKEOVER})
+    data = {k: v for k, v in entry.data.items() if k != TAKEOVER}
+    if _has_effect_tariff(hass, entry):
+        data[EFFECT_TARIFF_NAMES] = True
+    hass.config_entries.async_update_entry(entry, data=data)
+
+
+@callback
+def _has_effect_tariff(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    """Whether the effect tariff alarm of Cozify HAN 1.2 came along. Nothing of this entry has been created
+    before the move is done, so an alarm in the registry is a moved one, whatever its name or entity id is."""
+    ent_reg = er.async_get(hass)
+    return any(ent_reg.async_get_entity_id(domain, DOMAIN, f"{entry.entry_id}_{key}")
+               for domain, key in EFFECT_TARIFF_ENTITIES)
 
 
 @callback
