@@ -65,8 +65,6 @@ def understand(name: str, text: str, ai: dict | None = None) -> dict:
                 found.append(float(value.replace(",", ".")) * units[unit])
     seconds = (min(found), max(found)) if found else None
     ai = ai or {}
-    if base is None and ai.get("kind"):
-        base = ai["kind"]
     if not hours and ai.get("when") == "night":
         hours = {"night": NIGHT_BONUS, "day": -NIGHT_BONUS / 2}
     elif not hours and ai.get("when") == "day":
@@ -79,6 +77,8 @@ def understand(name: str, text: str, ai: dict | None = None) -> dict:
                          for n in (f"{m['brand']} {m['model']}", m["model"], *m.get("aliases", [])))), None)
     if model is not None and base is None:
         base = model.get("base")
+    if base is None and ai.get("kind"):
+        base = ai["kind"]
     return {"base": base, "hours": hours, "seconds": seconds, "model": model}
 
 
@@ -109,7 +109,11 @@ def signatures(library, described: list[dict] | None) -> list[Signature]:
 
 
 def apply(library, described: list[dict] | None) -> None:
-    """Add them, and stop the generic guess of the same kind (the user's name replaces it)."""
+    """Add them, and stop the generic guess of the same kind (the user's name replaces it). What an earlier version of
+    the descriptions had added goes first; what the household and its models exclude stays excluded."""
+    library.sigs = [s for s in library.sigs if not s.id.startswith("desc:")]
+    others = set(library.skip) - library.described_skip
+    library.skip = set(others)
     for item in described or []:
         model = understand(item.get("name") or "", _all(item), item.get("ai"))["model"]
         if model and model.get("skip_base") and model.get("base"):
@@ -120,6 +124,7 @@ def apply(library, described: list[dict] | None) -> None:
         library.add(sig)
         if base:
             library.skip = set(library.skip) | {base}
+    library.described_skip = set(library.skip) - others
 
 
 def summary(described: list[dict] | None) -> list[dict]:

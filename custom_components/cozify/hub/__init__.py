@@ -10,6 +10,7 @@ from datetime import datetime
 import logging
 
 from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import EVENT_HOMEASSISTANT_STOP
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import device_registry as dr, entity_registry as er, translation
 from homeassistant.helpers import issue_registry as ir
@@ -114,6 +115,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: CozifyHubConfigEntry) ->
     if api.hub_version and api.hub_version != entry.data.get(CONF_HUB_VERSION):
         hass.config_entries.async_update_entry(entry, data={**entry.data, CONF_HUB_VERSION: api.hub_version})
     entry.runtime_data = coordinator
+
+    async def stop_polling(_event) -> None:
+        # A final scheduled poll can outlive the shared HTTP session during shutdown.
+        await coordinator.async_shutdown()
+
+    entry.async_on_unload(hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, stop_polling))
     await async_setup_dashboard(hass)    # the dashboard strategy, served once whatever the number of hubs
     from .report import async_setup_report
     async_setup_report(hass)    # report a problem: the mail and file are prepared here, sent by the user
@@ -342,6 +349,20 @@ def _is_scene_rule_or_alarm(unique_id: str, hub_id: str | None) -> bool:
             or f"hub_{hub_id}_alarm" in unique_id)
 
 
+def _waits_for_a_reading(entity: er.RegistryEntry, coordinator: CozifyHubCoordinator, hub_ids: set[str]) -> bool:
+    """Whether this release still makes the entity, once its device reports the reading (or its state at all)."""
+    from .entity_defs import BINARY_SENSORS, SENSORS
+    definitions = {"sensor": SENSORS, "binary_sensor": BINARY_SENSORS}.get(entity.domain, ())
+    for device_id, device in coordinator.data["devices"].items():
+        if hub_identifier(device_id) not in hub_ids:
+            continue
+        if not device.get("state_type"):
+            return True
+        capabilities = {None, "DEVICE", *coordinator.capabilities(device_id)}
+        return any(entity.unique_id == f"hub_{device_id}_{d.key}" and d.capability in capabilities for d in definitions)
+    return False
+
+
 @callback
 def _remove_entities_no_longer_made(hass: HomeAssistant, entry: ConfigEntry, coordinator: CozifyHubCoordinator) -> None:
     """Remove the entities an older release made that this one does not (a light's colour temperature read as a
@@ -365,6 +386,8 @@ def _remove_entities_no_longer_made(hass: HomeAssistant, entry: ConfigEntry, coo
             continue  # a generic entity of an attribute the hub documents: it exists only while the hub reports it
         if _is_scene_rule_or_alarm(entity.unique_id, coordinator.hub_id):
             continue  # a first poll that lacks a side list must not delete what the user named and placed
+        if _waits_for_a_reading(entity, coordinator, hub_ids):
+            continue  # the hub has not reported it since it started: the entity comes back with its id and name
         if hub_ids & ({hub_identifier(d) for d in present} | {hub_identifier(coordinator.hub_id)}):
             _LOGGER.info("Removing %s: this release no longer provides it", entity.entity_id)
             ent_reg.async_remove(entity.entity_id)

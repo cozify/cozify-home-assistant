@@ -9,6 +9,8 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .controls import ControlDef, control_defs, device_command
+from homeassistant.helpers.restore_state import ExtraStoredData, RestoredExtraData, RestoreEntity
+
 from .coordinator import CozifyHubCoordinator
 from .entity import CozifyHubEntity, setup_device_platform
 
@@ -24,8 +26,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry,
     setup_device_platform(entry, async_add_entities, build)
 
 
-class CozifyHubNumber(CozifyHubEntity, NumberEntity):
+WATER_MAXIMUM = 80      # °C: a boiler's or a water circuit's setpoint, not a room's
+
+
+class CozifyHubNumber(CozifyHubEntity, NumberEntity, RestoreEntity):
     """A writable value of a device, from ``controls.CONTROL_DEFS``."""
+
+    _water = False
 
     def __init__(self, coordinator: CozifyHubCoordinator, device_id: str, definition: ControlDef) -> None:
         super().__init__(coordinator, device_id)
@@ -39,15 +46,31 @@ class CozifyHubNumber(CozifyHubEntity, NumberEntity):
             self._attr_device_class = NumberDeviceClass.TEMPERATURE
 
     @property
+    def extra_restore_state_data(self) -> ExtraStoredData:
+        return RestoredExtraData({"water": self._water})
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        if (last := await self.async_get_last_extra_data()) and last.as_dict().get("water") is True:
+            self._water = True
+
+    @property
     def native_min_value(self) -> float:
-        # a temperature setpoint is not always a room's (a boiler is at 55 °C): the range never excludes the value the device has
+        # the range never excludes the value the device has
         value = self.native_value
         return min(self._def.minimum, value) if self._def.temperature and value is not None else self._def.minimum
 
     @property
     def native_max_value(self) -> float:
         value = self.native_value
-        return max(self._def.maximum, value) if self._def.temperature and value is not None else self._def.maximum
+        if not self._def.temperature:
+            return self._def.maximum
+        # A temperature setpoint is not always a room's (a boiler is at 55 °C). One that has been above a room's range
+        # keeps the wider range, also over a restart, so that a lowered setpoint can be raised again.
+        if value is not None and value > self._def.maximum:
+            self._water = True
+        limit = WATER_MAXIMUM if self._water else self._def.maximum
+        return limit if value is None else max(limit, value)
 
     @property
     def native_value(self) -> float | None:

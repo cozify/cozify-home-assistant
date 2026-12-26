@@ -17,7 +17,7 @@ const strategy = [...registry.entries()].find(([tag]) => tag.startsWith("ll-stra
 
 // every entity key the views read (e.foo, e["foo"], E.foo), enumerable, as dashboard.meters() sends
 // them; keys built at run time (cost_${…}) still resolve through the proxy
-const source = (await import("node:fs")).readFileSync(file, "utf8");
+const source = (await import("node:fs")).readFileSync(file, "utf8").replaceAll("\r\n", "\n");
 const keys = [...new Set([...source.matchAll(/\b[eE]\.([a-z][a-z0-9_]*)\b/g), ...source.matchAll(/\be\["([a-z][a-z0-9_]*)"\]/g)]
   .map((m) => m[1]))];
 const entities = new Proxy(Object.fromEntries(keys.map((k) => [k, `sensor.han_${k}`])),

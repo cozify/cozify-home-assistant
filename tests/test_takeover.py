@@ -183,6 +183,38 @@ async def test_the_learning_switch_of_the_settings_tab_becomes_the_learnings_own
     assert reg.async_get("switch.cozify_han_appliance_learning_2") is None
 
 
+async def test_moved_shared_library_switch_still_controls_the_meter(hass, mock_han):  # noqa: F811
+    from custom_components.cozify.energy.library_sync import SHARED_LIBRARY
+
+    mock_han()
+    old, device, _area = _old_han(hass)
+    switch = er.async_get(hass).async_get_or_create(
+        "switch", "cozify_han", f"{HAN_ID}_setting_share", config_entry=old, device_id=device.id,
+        suggested_object_id="my_library", disabled_by=er.RegistryEntryDisabler.CONFIG_ENTRY)
+    entry = await _moved(hass, HAN_ID)
+    assert hass.states.get(switch.entity_id).state == "off"
+    await hass.services.async_call("switch", "turn_on", {"entity_id": switch.entity_id}, blocking=True)
+    await hass.async_block_till_done()
+    assert entry.options[SHARED_LIBRARY] is True
+    assert hass.states.get(switch.entity_id).state == "on"
+
+
+async def test_the_alarm_settings_of_the_old_han_come_along(hass, mock_han, hass_storage):  # noqa: F811
+    mock_han()
+    _old_han(hass)
+    hass_storage[f"cozify_han_alarms_{HAN_ID}"] = {
+        "version": 1, "minor_version": 1, "key": f"cozify_han_alarms_{HAN_ID}",
+        "data": {"month": "2026-01", "peak_w": 4200.0, "warn_pct": 70.0, "effect_limit_w": 6000.0, "periods": 2.0}}
+    entry = await _moved(hass, HAN_ID)
+    alarms = entry.runtime_data.alarms.alarms
+    assert (alarms.warn_pct, alarms.effect_limit_w, alarms.periods) == (70.0, 6000.0, 2.0)
+    entry.runtime_data.alarms.set_option("warn_pct", 85.0)
+    assert await hass.config_entries.async_reload(entry.entry_id)      # from here on its own settings count
+    await hass.async_block_till_done()
+    alarms = entry.runtime_data.alarms.alarms
+    assert (alarms.warn_pct, alarms.effect_limit_w) == (85.0, 6000.0)
+
+
 async def test_a_loaded_old_entry_is_refused_in_the_form(hass, mock_han):  # noqa: F811
     mock_han()
     old, _device, _area = _old_han(hass, disabled=False)

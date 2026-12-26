@@ -14,7 +14,7 @@ from homeassistant.components.light import (
     LightEntityFeature,
 )
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .coordinator import CozifyHubCoordinator
@@ -36,6 +36,15 @@ class CozifyHubLight(CozifyHubEntity, LightEntity):
         super().__init__(coordinator, device_id)
         self._attr_unique_id = f"hub_{device_id}"
         self._attr_name = None  # the device name
+        self._read_abilities()
+
+    @callback
+    def _handle_coordinator_update(self) -> None:
+        if self._device.get("capabilities"):
+            self._read_abilities()  # a device can be listed before what it can do
+        super()._handle_coordinator_update()
+
+    def _read_abilities(self) -> None:
         low, high = self._device.get("min_color_temperature"), self._device.get("max_color_temperature")
         self._attr_min_color_temp_kelvin = int(low) if low and low > 0 else 2000
         self._attr_max_color_temp_kelvin = int(high) if high and high > 0 else 6500

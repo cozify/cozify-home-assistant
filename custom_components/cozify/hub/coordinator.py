@@ -95,6 +95,18 @@ def _is_delta(delta: Any) -> bool:
                for item in delta["polls"])
 
 
+def _is_record(attribute: str, value: Any) -> bool:
+    """Whether a changed object has the shape the rest of the integration reads."""
+    if not isinstance(value, dict):
+        return False
+    if attribute == "devices":
+        return (value.get("state") is None or isinstance(value["state"], dict)) \
+            and (value.get("capabilities") is None or isinstance(value["capabilities"], (dict, list)))
+    if attribute == "rules":
+        return value.get("config") is None or isinstance(value["config"], dict)
+    return True
+
+
 def _norm(name: str) -> str:
     return " ".join(str(name).casefold().split())
 
@@ -191,9 +203,8 @@ class CozifyHubCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         except CozifyHubApiError as err:
             raise UpdateFailed(f"Cozify HUB: {err}") from err
         if not _is_delta(delta):
-            # a plain-text answer is shown in part (a relay or proxy page says why); nothing else is echoed
-            hint = f": {' '.join(delta.split())[:120]}" if isinstance(delta, str) and delta.strip() else ""
-            raise UpdateFailed(f"Cozify HUB: unexpected answer to the poll ({type(delta).__name__}{hint})")
+            # A relay can echo private data in an error page.
+            raise UpdateFailed(f"Cozify HUB: unexpected answer to the poll ({type(delta).__name__})")
         self._auth_failures = 0
         self._answered()
         self._apply_delta(delta)
@@ -226,13 +237,11 @@ class CozifyHubCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         """Merge the hub's delta into what is kept; a full delta replaces the kinds it holds."""
         full = bool(delta.get("full"))
         before = {attribute: dict(getattr(self, attribute)) for _, attribute in DELTA_COLLECTIONS.values()}
-        timestamp = delta.get("timestamp")
-        if isinstance(timestamp, int) and not isinstance(timestamp, bool):
-            self._timestamp = timestamp
         for item in delta["polls"]:
-            mapping = DELTA_COLLECTIONS.get(item.get("type")) if isinstance(item, dict) else None
+            kind = item.get("type") if isinstance(item, dict) else None
+            mapping = DELTA_COLLECTIONS.get(kind) if isinstance(kind, str) else None
             if mapping is None:
-                _LOGGER.debug("Ignoring a kind of change this release does not use: %s", item)
+                _LOGGER.debug("Ignoring an unsupported hub change")
                 continue
             key, attribute = mapping
             store: dict[str, Any] = getattr(self, attribute)
@@ -241,6 +250,10 @@ class CozifyHubCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             for object_id, value in (item.get(key) or {}).items():
                 if value is None:
                     store.pop(object_id, None)
+                elif not _is_record(attribute, value):
+                    _LOGGER.debug("Ignoring a malformed change")
+                    if object_id in before[attribute]:  # also in a full delta: what was known stays
+                        store.setdefault(object_id, before[attribute][object_id])
                 elif attribute == "devices" and object_id in store:
                     merged = {**store[object_id], **value}
                     if isinstance(value.get("state"), dict):  # a changed state holds only what changed
@@ -248,6 +261,9 @@ class CozifyHubCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     store[object_id] = merged
                 else:
                     store[object_id] = value
+        timestamp = delta.get("timestamp")
+        if isinstance(timestamp, int) and not isinstance(timestamp, bool):
+            self._timestamp = timestamp  # only now: a change that was not kept is asked for again
         if any(getattr(self, attribute) != was for attribute, was in before.items()):
             self._revision += 1
         self._detect_alerts()

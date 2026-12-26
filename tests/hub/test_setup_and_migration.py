@@ -112,6 +112,41 @@ async def test_entities_no_longer_made_are_removed(hass, hub_api):
     assert ent_reg.async_get_entity_id("light", DOMAIN, "hub_dev-ct") is not None
 
 
+async def test_an_entity_whose_reading_comes_later_keeps_its_registry_entry(hass, hub_api):
+    """A hub that has just started may list a device before its readings: the user's entity id and name stay."""
+    from homeassistant.helpers import device_registry as dr, entity_registry as er
+
+    devices = {
+        "dev-late": {"name": "Porch", "capabilities": {"values": ["TEMPERATURE", "HUMIDITY"]},
+                     "state": {"type": "STATE_MULTI_SENSOR", "humidity": 40}},
+        "dev-bare": {"name": "Lamp", "capabilities": {"values": ["ON_OFF"]}},
+    }
+    hub_api["get_devices"].return_value = devices
+    entry = MockConfigEntry(domain=DOMAIN, unique_id=HUB_ID, data=entry_data())
+    entry.add_to_hass(hass)
+    dev_reg, ent_reg = dr.async_get(hass), er.async_get(hass)
+    made = {}
+    for device_id, platform, unique_id in (("dev-late", "sensor", "hub_dev-late_temperature"),
+                                           ("dev-late", "sensor", "hub_dev-late_no_such_reading"),
+                                           ("dev-bare", "light", "hub_dev-bare")):
+        device = dev_reg.async_get_or_create(config_entry_id=entry.entry_id, identifiers={(DOMAIN, f"hub_{device_id}")})
+        made[unique_id] = ent_reg.async_get_or_create(platform, DOMAIN, unique_id, config_entry=entry, device_id=device.id,
+                                                      suggested_object_id=f"my_{unique_id[-8:]}").entity_id
+    ent_reg.async_update_entity(made["hub_dev-late_temperature"], name="Outside")
+
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert ent_reg.async_get(made["hub_dev-late_no_such_reading"]) is None
+    assert ent_reg.async_get(made["hub_dev-bare"]) is not None
+    assert ent_reg.async_get(made["hub_dev-late_temperature"]).name == "Outside"
+
+    late = devices["dev-late"]
+    hub_api["get_devices"].return_value = {**devices, "dev-late": {**late, "state": {**late["state"], "temperature": 4.5}}}
+    await entry.runtime_data.async_refresh()
+    await hass.async_block_till_done()
+    assert hass.states.get(made["hub_dev-late_temperature"]).state == "4.5"
+
+
 async def test_updated_hub_firmware_is_followed_and_remembered(hass, aioclient_mock):
     """The hub was updated while Home Assistant was down: setup reads the new version, uses its prefix, and the
     entry keeps the version for the next start."""

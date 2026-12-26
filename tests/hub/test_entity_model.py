@@ -286,10 +286,20 @@ def test_a_device_without_readings_yet_gets_its_entities_when_they_arrive():
     coordinator.async_add_listener = lambda cb: listeners.append(cb) or (lambda: None)
     entry = MagicMock(runtime_data=coordinator)
     add = MagicMock()
-    setup_device_platform(entry, add, lambda c, device_id: ["entity"] if c.data["devices"][device_id].get("state_type") else [])
+    first = SimpleNamespace(unique_id="hub_d1_humidity")
+    second = SimpleNamespace(unique_id="hub_d1_temperature")
+    readings = []
+    setup_device_platform(entry, add, lambda c, device_id: readings)
     add.assert_not_called()
-    coordinator.data["devices"]["d1"]["state_type"] = "STATE_VALVE"
+    readings.append(first)
+    coordinator.devices = {"d1": {"state": {"humidity": 40}}}
     listeners[0]()
-    add.assert_called_once_with(["entity"])
+    add.assert_called_once_with([first])
+    add.reset_mock()
+    readings.append(second)
     listeners[0]()
-    add.assert_called_once()                    # not added twice
+    add.assert_not_called()                     # nothing changed in the device: it is not looked at again
+    coordinator.devices = {"d1": {"state": {"humidity": 40, "temperature": 21}}}
+    listeners[0]()
+    listeners[0]()
+    add.assert_called_once_with([second])

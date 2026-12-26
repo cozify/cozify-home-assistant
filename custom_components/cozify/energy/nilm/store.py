@@ -520,7 +520,7 @@ class Store:
                 power_w=r["power_w"], power_tol=max(0.08, 0.3 / (r["n"] ** 0.5)),
                 dur_min_s=0.0,      # any appliance with a thermostat also runs in short pulses
                 dur_max_s=1e9 if thermo else max(r["dur_max"] * 1.5, r["dur_min"] + 60),
-                source="personal", confidence=conf, n=r["n"],
+                source="personal", confidence=conf, n=r["n"], longest_example_s=r["dur_max"],
                 split=None if r["s1"] is None else [r["s1"], r["s2"], r["s3"]],
                 rise_s=r["rise"], q_ratio=r["q_ratio"],
                 # a three-phase heater has an element per phase; its thermostat may switch them one at a time

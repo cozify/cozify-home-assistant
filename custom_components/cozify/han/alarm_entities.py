@@ -8,6 +8,7 @@ from homeassistant.const import EntityCategory
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
+from ..const import MOVED_FROM, OLD_HAN_DOMAIN
 from .alarms import EVENT, Alarms
 from .const import DOMAIN
 from .entity import CozifyBaseEntity
@@ -25,7 +26,11 @@ class AlarmRuntime:
         self._unsub = None
 
     async def async_start(self) -> None:
-        self.alarms.load(await self._store.async_load())
+        saved = await self._store.async_load()
+        if saved is None and (old_id := self.entry.data.get(MOVED_FROM)):
+            # moved from Cozify HAN 1.2: the limits the user set there and the month's peak come along
+            saved = await Store(self.hass, 1, f"{OLD_HAN_DOMAIN}_alarms_{old_id}").async_load()
+        self.alarms.load(saved)
         self._unsub = self.coordinator.async_add_listener(self._on_update)
         self.entry.async_on_unload(self._remove)      # also when the setup fails after this
 
@@ -64,7 +69,7 @@ class AlarmRuntime:
             self.hass.bus.async_fire(EVENT, {"entry_id": self.entry.entry_id, "alarm": alarm, "level": level, **extra})
         if (self.alarms.peak_w, self.alarms.month) != before:
             self._save()
-        self._write()
+        # the entities listen to the coordinator too, after this: they write the new level, or that the meter is gone
 
     def _write(self) -> None:
         for entity in list(self.entities):
@@ -94,9 +99,6 @@ class _Base(CozifyBaseEntity):
         if self in self._rt.entities:
             self._rt.entities.remove(self)
         await super().async_will_remove_from_hass()
-
-    def _handle_coordinator_update(self) -> None:
-        """The runtime writes the state after it has read the update."""
 
 
 class FuseAlarm(_Base, BinarySensorEntity):

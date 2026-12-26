@@ -7,9 +7,10 @@ from collections.abc import Awaitable, Callable
 from typing import Any
 
 import voluptuous as vol
+from homeassistant.auth.permissions.const import POLICY_CONTROL
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, SupportsResponse
-from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError, Unauthorized, UnknownUser
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
@@ -72,6 +73,21 @@ def _find(items: dict[str, Any], ref: str, name_of: Callable[[Any], str | None])
     if len(matches) > 1:
         raise _fail("ambiguous", ref=ref)
     return matches[0]
+
+
+async def _check_scene_control(hass: HomeAssistant, call: ServiceCall, scene_id: str) -> None:
+    """A user may run a scene here only if they may control its entity, as with ``scene.turn_on``. A call without a
+    user (an automation, a script) is allowed. A scene without an entity needs control of every entity."""
+    if call.context.user_id is None:
+        return
+    user = await hass.auth.async_get_user(call.context.user_id)
+    if user is None:
+        raise UnknownUser(context=call.context, permission=POLICY_CONTROL)
+    entity_id = er.async_get(hass).async_get_entity_id("scene", DOMAIN, f"hub_scene_{scene_id}")
+    allowed = (user.permissions.check_entity(entity_id, POLICY_CONTROL) if entity_id
+               else user.permissions.access_all_entities(POLICY_CONTROL))
+    if not allowed:
+        raise Unauthorized(context=call.context, entity_id=entity_id, permission=POLICY_CONTROL)
 
 
 def _rule_name(rule: dict[str, Any]) -> str | None:
@@ -149,6 +165,7 @@ def async_register_services(hass: HomeAssistant) -> None:
     async def run_scene(call: ServiceCall) -> ServiceResponse:
         coordinator = _coordinator(hass, call)
         scene_id = _find(coordinator.scenes, call.data["scene"], lambda scene: scene.get("name"))
+        await _check_scene_control(hass, call, scene_id)
         await _hub(coordinator.api.scene_command(scene_id, call.data["state"] == "on"))
         await coordinator.async_request_refresh()
         return None
@@ -178,7 +195,10 @@ def async_register_services(hass: HomeAssistant) -> None:
                 raise _fail("no_rule_source")
             if not hass.config.is_allowed_path(path):
                 raise _fail("path_not_allowed", path=str(path))
-            source = await hass.async_add_executor_job(_read_file, path)
+            try:
+                source = await hass.async_add_executor_job(_read_file, path)
+            except (OSError, ValueError) as err:  # missing, a folder, not readable or not text
+                raise _fail("file_not_read", path=str(path)) from err
         result = await _hub(deploy_custom_rule(
             coordinator.api, source, preserve_instances=call.data["preserve_instances"],
             turn_on=call.data["turn_on"], new_instance_config=call.data.get("instance")))

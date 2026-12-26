@@ -6,15 +6,14 @@ afterwards. The client is anything with the calls of ``RuleClient``.
 """
 from __future__ import annotations
 
+import ast
 import copy
-import re
 from typing import Any, Protocol
 
 from .api import CozifyHubApiError
 
 FEATURE_CUSTOM_RULES = 2
 MAX_SOURCE_BYTES = 200_000
-_TYPE_RE = re.compile(r"^\s*type\s*=\s*['\"]([A-Za-z0-9_]+)['\"]", re.M)
 
 
 class RuleClient(Protocol):
@@ -43,9 +42,23 @@ class RuleError(CozifyHubApiError):
 
 
 def extract_rule_type(source: str) -> str | None:
-    """Return the ``type = '...'`` of the rule class in the source."""
-    m = _TYPE_RE.search(source)
-    return m.group(1) if m else None
+    """Return the ``type = '...'`` of the rule class in the source, None unless there is exactly one.
+
+    The instances of this type are the ones kept over the installation, so another class's type must not be taken for it."""
+    try:
+        tree = ast.parse(source)
+    except (SyntaxError, ValueError):
+        return None
+    types = set()
+    for node in tree.body:
+        if not isinstance(node, ast.ClassDef) or not any(isinstance(b, ast.Name) and b.id == "Rule" for b in node.bases):
+            continue
+        for line in node.body:
+            targets = line.targets if isinstance(line, ast.Assign) else [line.target] if isinstance(line, ast.AnnAssign) else []
+            if any(isinstance(t, ast.Name) and t.id == "type" for t in targets) and isinstance(line.value, ast.Constant) \
+                    and isinstance(line.value.value, str) and line.value.value:
+                types.add(line.value.value)
+    return types.pop() if len(types) == 1 else None
 
 
 def validate_source(source: str) -> str:
@@ -74,6 +87,7 @@ def snapshot_instances(rules: dict[str, Any], rule_type: str) -> list[dict[str, 
                 "config": new_cfg,
                 "was_on": bool(rule.get("is_on")),
                 "timers": copy.deepcopy(rule.get("timers") or []),
+                "scenes": list(rule.get("scenes") or {}),  # the hub reports {scene id: on} and takes the ids
             }
         )
     return snaps
@@ -99,7 +113,7 @@ async def deploy_custom_rule(
     created: list[str] = []
     known = set((await client.rules()).keys())
     for snap in snaps:
-        on_cfg = {"type": "RULE_ON_CFG", "scenes": [], "timers": snap["timers"]}
+        on_cfg = {"type": "RULE_ON_CFG", "scenes": snap["scenes"], "timers": snap["timers"]}
         await client.save_rule(snap["config"], on_cfg)
         now = await client.rules()
         new_ids = [r for r in now if r not in known and (now[r].get("config") or {}).get("configType") == rule_type]

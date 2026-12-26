@@ -69,6 +69,7 @@ class Signature:
     hours: dict | None = None          # added to the score by the time of day, e.g. {"night": 0.12}
     model: str = ""                    # brand and model, when the signature is of a known model
     sorted_split: bool = False         # the split is compared without the phase names (a shared signature)
+    longest_example_s: float = 0.0    # measured duration before the matching range is widened
 
 
 def bucket_of(phases: int, total_w: float) -> str:
@@ -205,6 +206,7 @@ class Library:
         self.sigs: list[Signature] = sigs or []
         self.other_names: dict[str, str] = {}
         self.skip: set[str] = set()     # starter signatures of appliances the home does not have
+        self.described_skip: set[str] = set()   # the part of `skip` that comes from the user's descriptions
         self.absent_kinds: set[str] = set()   # kinds of appliance the home does not have: no shared signature of them
         self.wrong: set[tuple[str, str]] = set()    # (starter id, kind of cycle) the user said was a wrong guess
         self.blind = False      # the meter shows one total power: phases are not compared

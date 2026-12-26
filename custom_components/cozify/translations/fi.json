@@ -1050,6 +1050,9 @@
     "path_not_allowed": {
       "message": "Polku {path} ei ole allowlist_external_dirs-luettelossa."
     },
+    "file_not_read": {
+      "message": "Tiedostoa {path} ei voitu lukea. Tarkista, että se on tekstitiedosto, jonka Home Assistant voi avata."
+    },
     "no_devices_given": {
       "message": "Anna Cozify-entiteettien entity_ids tai device_ids."
     },

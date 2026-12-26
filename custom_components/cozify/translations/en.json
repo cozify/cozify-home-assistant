@@ -1050,6 +1050,9 @@
     "path_not_allowed": {
       "message": "{path} is not in allowlist_external_dirs."
     },
+    "file_not_read": {
+      "message": "{path} could not be read. Check that it is a text file Home Assistant can open."
+    },
     "no_devices_given": {
       "message": "Give entity_ids of Cozify entities or device_ids."
     },

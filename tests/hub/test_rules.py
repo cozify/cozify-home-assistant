@@ -45,6 +45,10 @@ def test_the_rule_type_is_read_from_the_source():
     assert extract_rule_type(SOURCE) == "MY_RULE"
     assert extract_rule_type('class A(Rule):\n  type = "Other_1"') == "Other_1"
     assert extract_rule_type("class A(Rule):\n  pass") is None
+    helper = "class Helper:\n    type = 'HELPER'\n\n\n"
+    assert extract_rule_type(helper + SOURCE) == "MY_RULE"       # not the first one in the file
+    assert extract_rule_type(SOURCE + "\n\nclass Other(Rule):\n    type = 'OTHER'\n") is None      # which one is not clear
+    assert extract_rule_type("class A(Rule:\n  type = 'X'") is None
 
 
 @pytest.mark.parametrize("source, key", [
@@ -84,6 +88,13 @@ async def test_deploy_recreates_instances_in_their_state():
     assert [c[2] for c in hub.calls if c[0] == "command"] == [True, False]
     save = next(c for c in hub.calls if c[0] == "save")
     assert save[2] == {"type": "RULE_ON_CFG", "scenes": [], "timers": [{"type": "T"}]}
+
+
+async def test_deploy_keeps_the_scenes_a_rule_belongs_to():
+    hub = FakeHub({"a": {**rule("a"), "scenes": {"scene-1": True, "scene-2": False}}})
+    await deploy_custom_rule(hub, SOURCE)
+    save = next(c for c in hub.calls if c[0] == "save")
+    assert save[2] == {"type": "RULE_ON_CFG", "scenes": ["scene-1", "scene-2"], "timers": []}
 
 
 async def test_deploy_can_leave_the_instances_and_turn_nothing_on():

@@ -112,17 +112,20 @@ async def test_a_full_delta_replaces_the_kinds_it_holds_and_keeps_the_others(has
     assert coordinator._timestamp == 50
 
 
-def test_garbled_parts_of_a_delta_are_ignored(hass):
+def test_garbled_parts_of_a_delta_are_ignored(hass, caplog):
     from custom_components.cozify.hub.coordinator import CozifyHubCoordinator
 
+    caplog.set_level(logging.DEBUG, logger="custom_components.cozify.hub")
     coordinator = CozifyHubCoordinator.__new__(CozifyHubCoordinator)
     coordinator._timestamp = 5
     for kind in ("devices", "rooms", "scenes", "groups", "alarms", "rules"):
         setattr(coordinator, kind, {})
     coordinator._detect_alerts = coordinator._detect_hub_activity = lambda: None
-    coordinator._apply_delta({"timestamp": True, "polls": [{"type": "SOMETHING_NEW", "x": {}}, "garbage",
+    coordinator._apply_delta({"timestamp": True, "polls": [{"type": "SOMETHING_NEW", "x": "private value"},
+                                                          {"type": []}, "garbage",
                                                           {"type": "ROOM_DELTA"}, {"type": "ROOM_DELTA", "rooms": None}]})
     assert coordinator._timestamp == 5 and coordinator.rooms == {}
+    assert "private value" not in caplog.text
 
 
 @pytest.mark.parametrize("answer", ["not a delta", {"polls": "x"}, {"polls": ["x"]}, {"polls": [{"type": "ROOM_DELTA", "rooms": []}]}])
@@ -134,6 +137,7 @@ async def test_an_answer_that_is_not_a_delta_is_a_failed_poll(hass, hub_api, ans
     await _poll(hass)
     assert not entry.runtime_data.last_update_success
     assert any("unexpected answer to the poll" in r.getMessage() for r in caplog.records)
+    assert "not a delta" not in caplog.text
     assert hass.states.get("light.hall_ceiling").state == "unavailable"
 
 
@@ -370,3 +374,29 @@ async def test_a_poll_with_extra_fields_that_are_not_objects_is_still_a_delta(ha
     from custom_components.cozify.hub.coordinator import _is_delta
     assert _is_delta({"polls": [{"type": "DEVICE_DELTA", "devices": {}, "timestamp": 5, "extra": [1], "note": "x"}]})
     assert not _is_delta({"polls": [{"type": "ROOM_DELTA", "rooms": []}]})
+
+
+async def test_a_malformed_change_is_left_out_and_the_rest_is_kept(hass, hub):
+    hub.pending.append({"type": "RULE_DELTA", "rules": {"rule-1": RULE}})
+    entry = await _setup(hass)
+    coordinator = entry.runtime_data
+    room_id = next(iter(ROOMS))
+    plug = coordinator.devices["dev-plug"]
+    hub.push("ROOM_DELTA", "rooms", room_id, "bad")
+    hub.push("DEVICE_DELTA", "devices", "dev-plug", {"state": "bad"})
+    hub.push("DEVICE_DELTA", "devices", "dev-new", ["bad"])
+    hub.push("RULE_DELTA", "rules", "rule-9", {"id": "rule-9", "config": "bad"})
+    hub.push("SCENE_DELTA", "scenes", "scene-9", {"id": "scene-9", "name": "New", "isOn": True})
+    await _poll(hass)
+    assert coordinator.last_update_success
+    assert coordinator.rooms[room_id] == ROOMS[room_id] and coordinator.devices["dev-plug"] == plug
+    assert "dev-new" not in coordinator.devices and "rule-9" not in coordinator.rules
+    assert "scene-9" in coordinator.scenes
+
+
+async def test_a_malformed_object_in_a_full_answer_keeps_what_was_known(hass, hub):
+    coordinator = (await _setup(hass)).runtime_data
+    plug = coordinator.devices["dev-plug"]
+    coordinator._apply_delta({"full": True, "timestamp": 5000, "polls": [
+        {"type": "DEVICE_DELTA", "devices": {"dev-plug": "bad", "dev-new": "bad"}}]})
+    assert coordinator.devices == {"dev-plug": plug} and coordinator._timestamp == 5000

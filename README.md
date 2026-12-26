@@ -134,12 +134,14 @@ The Cozify HAN (`cozify_han`) and Cozify HUB (`cozify_hub`) integrations are now
 
 If the old entry is still in use, the move says so and waits; it finishes by itself once the entry is disabled. A HAN that a hub also reads becomes one device, whichever entry moves first.
 
+If you had a **Shared Library** switch in Cozify HAN 1.2, it keeps its entity ID. It starts off after the move. Turn it on to let this meter download appliance signatures. The switch never uploads data about your home.
+
 A Cozify HAN whose integration (1.1) learned appliances: the moved HAN learns by itself, and the learned appliances, their settings, database and entities (for example `binary_sensor.cozify_han_sauna`) come along to the HAN, with the same entity ids. Learning is on after the move, also where it was off before; its switch turns it off.
 
 What changes, and needs a look in your automations and dashboards:
 
 - **Actions** are `cozify.*` (`cozify.label_cycle`, `cozify.learn_from_history`, …) instead of `cozify_han.*`.
-- **Events** are `cozify_appliance_detected` and `cozify_unknown_appliance` instead of `cozify_han_…`.
+- **Events** are `cozify_appliance_detected` and `cozify_unknown_appliance` instead of `cozify_han_…`, and the alarms' event is `cozify_alarm` instead of `cozify_han_alarm`.
 - **Devices are new**: the user's names, areas and labels come along, but an automation that picked a *device* (a device trigger, condition or action) must pick it again. Automations that use entities are not affected.
 - The dashboards stay `custom:cozify-han` and `custom:cozify-energy`.
 
@@ -175,15 +177,16 @@ Each product's own problems are on its page: [Cozify HAN](docs/HAN.md#troublesho
 ## Development, versions and releases
 
 **Contributing.** This repository is the source. Fork `cozify/cozify-home-assistant`, make your change on
-a branch of your fork and open a pull request against `main`. Keep the pull request to one topic,
+a branch of your fork and open a pull request against `main` (or the `feature/next-N` branch a maintainer names). Keep the pull request to one topic,
 include tests, and leave the version number alone: it is set when a release is made. Code is always
 English; text that users see goes in the translation files (`translations/en.json`, `fi.json`,
 `sv.json` and `strings.json`). Never include anything from your own home (serial numbers, hub ids,
 addresses, Wi-Fi names, names of people, places, devices or appliances, screenshots). Pull requests are
 merged after review and green checks. More in [CONTRIBUTING](.github/CONTRIBUTING.md) and [AGENTS.md](AGENTS.md).
 
-**Development happens on `main`.** Changes land there through pull requests; `main` is what the next
-release is made from.
+**Branches.** Changes land on `main` through pull requests, and `main` is what the next release is made from. A
+coming version that needs testing as a whole is collected first in a `feature/next-N` branch, which then goes to
+`main` as one pull request.
 
 **Versions** follow semantic versioning: `X.Y.Z`, where Z is a fix, Y adds features, and X means users
 must do something when they update. Release candidates are `X.Y.Z-rcN`. Tags have no `v` prefix.

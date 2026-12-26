@@ -19,7 +19,8 @@ making a release. Contributors' guidelines are in `.github/CONTRIBUTING.md`.
   `example.com`).
 - **Commits, pull requests and release notes** describe the change. They do not name tools or
   assistants used to write it, and carry no `Co-Authored-By` or session lines of one.
-- Every change comes through a pull request to `main` (squash merge, one approval, checks green).
+- Every change comes through a pull request to `main`, or to the `feature/next-N` branch that collects a coming
+  version (squash merge, checks green; one approval on `main`).
   Maintainers' branches are `feature/*`; they cannot be force-pushed.
 
 ## How it is built
@@ -111,14 +112,18 @@ making a release. Contributors' guidelines are in `.github/CONTRIBUTING.md`.
 ## Development flow
 
 - **This repository is the source.** Contributors fork it, work on a branch of their fork and open a
-  pull request against `main`. A copy developed elsewhere is never exported over this repository:
+  pull request against `main`, or against `feature/next-N` when a maintainer asks for it. A copy developed elsewhere is never exported over this repository:
   that would overwrite fixes made here.
-- **`main` is where development happens, and every release is made from it**, release candidates
+- **`feature/next-N` collects a coming version** (`feature/next-0` first) when its changes need testing together.
+  Pull requests to it run the same checks as those to `main`; GitHub does not enforce them there, so look at them
+  before merging. When it has been tested, it goes to `main` as one pull request, with a `Co-authored-by` line for
+  each contributor in the squash commit.
+- **Every release is made from `main`**, release candidates
   included, whenever the maintainers decide. There are no release or hotfix branches: a fix, also one
   to a released version, goes to `main` through a pull request and the next release carries it.
   Maintainers' own branches in this repository are `feature/*`. This is enforced: the ruleset
   "Protect branches" lets only `feature/*` and `dependabot/*` be created, `Sanity` fails a pull request
-  that does not target `main`, the "Release" workflow refuses a tag that is not on `main`, and releases
+  that targets neither `main` nor `feature/next-N`, the "Release" workflow refuses a tag that is not on `main`, and releases
   are immutable.
 - **Contributors do not change the version** in `manifest.json`; the release sets it. A development
   copy must never carry a version above the next release.
@@ -248,6 +253,6 @@ tree) refuses:
 - translations whose keys differ from `strings.json`;
 - commit messages that name a tool or an assistant (`Co-Authored-By` of one, session links);
 - a manifest version older than the base branch's;
-- a pull request that does not target `main`.
+- a pull request that targets neither `main` nor `feature/next-N`.
 
 Private details from a real home cannot be detected reliably: check the diff for them yourself.

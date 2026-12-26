@@ -132,14 +132,19 @@ def test_a_core_without_the_english_translations_keeps_the_language_names():
     assert EntityNamesMixin()._english() is None  # no platform at all
 
 
-async def test_an_entry_from_before_the_option_keeps_following_the_language(hass, hub_api):
-    """Entries of 1.0.0-rc1 (minor version 1) have no stored setting and followed the language: they still do."""
-    from custom_components.cozify.const import ENTITY_NAMES, NAMES_LANGUAGE
+async def test_a_hub_from_before_the_option_keeps_its_english_names(hass, hub_api):
+    """A hub of 1.0.0-rc1 (minor version 1) has no stored setting and had English names in every language."""
+    from homeassistant.helpers import entity_registry as er
+
+    from custom_components.cozify.const import ENTITY_NAMES, NAMES_ENGLISH
     from custom_components.cozify.const import DOMAIN
     from ..common import MockConfigEntry
     from .conftest import HUB_ID, entry_data
     entry = MockConfigEntry(domain=DOMAIN, unique_id=HUB_ID, data=entry_data(), minor_version=1)
+    hass.config.language = "fi"
     entry.add_to_hass(hass)
     await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
-    assert entry.minor_version == 2 and entry.options[ENTITY_NAMES] == NAMES_LANGUAGE
+    assert entry.minor_version == 2 and entry.options[ENTITY_NAMES] == NAMES_ENGLISH
+    power = er.async_get(hass).async_get_entity_id("sensor", DOMAIN, "hub_dev-plug_active_power")
+    assert hass.states.get(power).name.endswith(" Power")

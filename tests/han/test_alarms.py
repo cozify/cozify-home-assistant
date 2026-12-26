@@ -191,7 +191,7 @@ async def test_a_change_of_level_fires_the_event_and_shows_on_the_sensor(hass, m
     rt = entry.runtime_data.alarms
     rt.alarms._set("fuse", "fuse_level", "alarm", {"phase_a": 26.0, "fuse_a": 25.0, "percent": 104})
     rt.coordinator.data = {**rt.coordinator.data, "realtime": {"i": [26, 1, 1], "pi": [100], "ts": 1}}
-    rt._on_update()
+    rt.coordinator.async_update_listeners()
     await hass.async_block_till_done()
     assert events == [{"entry_id": entry.entry_id, "alarm": "fuse", "level": "alarm",
                        "phase_a": 26.0, "fuse_a": 25.0, "percent": 104}]
@@ -202,6 +202,18 @@ async def test_a_change_of_level_fires_the_event_and_shows_on_the_sensor(hass, m
     before = rt.alarms.last_ts
     rt._on_update()
     assert rt.alarms.last_ts == before
+
+
+async def test_the_alarms_are_unavailable_when_the_meter_does_not_answer(hass, mock_han):
+    from homeassistant.helpers.update_coordinator import UpdateFailed
+
+    mock_han()
+    entry = await setup_han(hass, {})
+    ids = _entities(hass, entry)
+    assert hass.states.get(ids["alarm_fuse"].entity_id).state == "off"
+    entry.runtime_data.coordinator.async_set_update_error(UpdateFailed("no answer"))
+    await hass.async_block_till_done()
+    assert hass.states.get(ids["alarm_fuse"].entity_id).state == "unavailable"
 
 
 async def test_a_reading_that_cannot_be_read_is_skipped(hass, mock_han):

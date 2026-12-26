@@ -17,6 +17,7 @@ def test_clean_keeps_only_valid_values():
     assert ai.clean({"kind": "spaceship", "when": "noon", "minutes_min": 0, "minutes_max": 99999}) == {}
     assert ai.clean({"minutes_min": 45}) == {"minutes": [45.0, 45.0]}
     assert ai.clean({"minutes_min": 90, "minutes_max": 30}) == {}
+    assert ai.clean({"kind": [], "when": {}, "minutes_min": []}) == {}
     assert ai.clean("nonsense") == {} and ai.clean(None) == {}
 
 

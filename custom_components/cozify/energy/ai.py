@@ -49,7 +49,7 @@ def clean(data: Any) -> dict:
     out: dict = {}
     if not isinstance(data, dict):
         return out
-    if data.get("kind") in (_words().get("kinds") or {}):
+    if isinstance(data.get("kind"), str) and data["kind"] in (_words().get("kinds") or {}):
         out["kind"] = data["kind"]
     if data.get("when") in ("night", "day"):
         out["when"] = data["when"]

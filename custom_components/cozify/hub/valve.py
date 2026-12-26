@@ -29,7 +29,28 @@ def valve_position(raw: object, percent_scale: bool = False) -> int | None:
     return max(0, min(100, round(value if percent_scale or value > 1 else value * 100)))
 
 
-class CozifyHubValve(CozifyHubEntity, ValveEntity, RestoreEntity):
+class PercentScaleEntity(CozifyHubEntity, RestoreEntity):
+    """An entity that shows a valve's openPct and remembers, also over a restart, that the valve counts 0-100."""
+
+    _percent_scale = False
+
+    @property
+    def extra_restore_state_data(self) -> ExtraStoredData:
+        return RestoredExtraData({"percent_scale": self._percent_scale})
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        # a valve that counted 0-100 still does after a restart, when it reports 1 (1 %, not fully open)
+        if (last := await self.async_get_last_extra_data()) and last.as_dict().get("percent_scale") is True:
+            self._percent_scale = True
+
+    def _position(self, raw: object) -> int | None:
+        if isinstance(raw, (int, float)) and raw > 1:
+            self._percent_scale = True  # remembered: 1 on a valve that counts 0-100 is 1 %, not full
+        return valve_position(raw, self._percent_scale)
+
+
+class CozifyHubValve(PercentScaleEntity, ValveEntity):
     """A valve. The hub's openPct is documented as a fraction 0–1. A valve that reports more than 1 uses
     0–100 and is commanded in that scale. Open and close are positions 100 and 0, which Home Assistant sends
     through async_set_valve_position."""
@@ -44,24 +65,10 @@ class CozifyHubValve(CozifyHubEntity, ValveEntity, RestoreEntity):
         super().__init__(coordinator, device_id)
         self._attr_unique_id = f"hub_{device_id}"
         self._attr_name = None  # the device name
-        self._percent_scale = False
-
-    @property
-    def extra_restore_state_data(self) -> ExtraStoredData:
-        return RestoredExtraData({"percent_scale": self._percent_scale})
-
-    async def async_added_to_hass(self) -> None:
-        await super().async_added_to_hass()
-        # a valve that counted 0-100 still does after a restart, when it reports 1 (1 %, not fully open)
-        if (last := await self.async_get_last_extra_data()) and last.as_dict().get("percent_scale") is True:
-            self._percent_scale = True
 
     @property
     def current_valve_position(self) -> int | None:
-        raw = self._device.get("open_fraction")
-        if isinstance(raw, (int, float)) and raw > 1:
-            self._percent_scale = True  # remembered: 1 on a valve that counts 0-100 is 1 %, not full
-        return valve_position(raw, self._percent_scale)
+        return self._position(self._device.get("open_fraction"))
 
     async def async_set_valve_position(self, position: int) -> None:
         await self._send(self.coordinator.api.set_valve_position(

@@ -39,6 +39,7 @@ REQUIRED = {"type", "phases", "power_w", "duration_min", "n", "meter"}
 
 _TEXT = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 \-_./+]*$")
 _DIGITS = re.compile(r"\d{5,}")                                         # a serial number or a phone number
+_SERIAL = re.compile(r"SN[ \-_./+]*[A-Z]\d{2}[ \-_./+]*\d{3,}", re.I)              # a Cozify serial number
 _ADDRESS = re.compile(r"\b\d{1,3}(\.\d{1,3}){3}\b")
 
 
@@ -57,7 +58,7 @@ def clean_text(value: Any, limit: int = 40) -> str | None:
     text = " ".join(value.split())
     if not text or len(text) > limit or not _TEXT.match(text) or "://" in text:
         return None
-    if _DIGITS.search(text) or _ADDRESS.search(text) or text.replace(" ", "").isdigit():
+    if _DIGITS.search(text) or _SERIAL.search(text) or _ADDRESS.search(text) or text.replace(" ", "").isdigit():
         return None
     return text
 

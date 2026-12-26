@@ -19,7 +19,7 @@ from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.typing import ConfigType
 
 from . import energy, han, hub
-from .const import DOMAIN, ENTITY_NAMES, KIND, KIND_ENERGY, KIND_HAN, KIND_HUB, NAMES_LANGUAGE
+from .const import DOMAIN, ENTITY_NAMES, KIND, KIND_ENERGY, KIND_HAN, KIND_HUB, NAMES_ENGLISH, NAMES_LANGUAGE
 from .energy.nilm_runtime import async_register_services
 from .hub.services import async_register_services as async_register_hub_services
 
@@ -56,11 +56,12 @@ async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Version 1 is the first; an entry of a newer release is refused rather than guessed.
 
     Minor version 2: the option ``entity_names`` says English or the Home Assistant language, English by default.
-    An entry made before that followed the language, so it is stored as it was and its names do not change."""
+    An entry made before that is stored as it was, so its names do not change: a Cozify HUB had English names, the
+    others followed the language."""
     if entry.version != 1:
         return False
     if entry.minor_version < 2:
         options = dict(entry.options)
-        options.setdefault(ENTITY_NAMES, NAMES_LANGUAGE)
+        options.setdefault(ENTITY_NAMES, NAMES_ENGLISH if entry.data.get(KIND) == KIND_HUB else NAMES_LANGUAGE)
         hass.config_entries.async_update_entry(entry, options=options, minor_version=2)
     return True
