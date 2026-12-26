@@ -69,7 +69,7 @@ class AlarmRuntime:
             self.hass.bus.async_fire(EVENT, {"entry_id": self.entry.entry_id, "alarm": alarm, "level": level, **extra})
         if (self.alarms.peak_w, self.alarms.month) != before:
             self._save()
-        self._write()
+        # the entities listen to the coordinator too, after this: they write the new level, or that the meter is gone
 
     def _write(self) -> None:
         for entity in list(self.entities):
@@ -99,9 +99,6 @@ class _Base(CozifyBaseEntity):
         if self in self._rt.entities:
             self._rt.entities.remove(self)
         await super().async_will_remove_from_hass()
-
-    def _handle_coordinator_update(self) -> None:
-        """The runtime writes the state after it has read the update."""
 
 
 class FuseAlarm(_Base, BinarySensorEntity):
