@@ -22,7 +22,7 @@ const strategy = registry.get("ll-strategy-dashboard-cozify-hub");
 if (!strategy) throw new Error("the strategy is not registered");
 
 // every role the strategy reads, as hub/dashboard.py sends them (one device that has them all)
-const source = readFileSync(file, "utf8");
+const source = readFileSync(file, "utf8").replaceAll("\r\n", "\n");
 const list = (name) => JSON.parse(source.match(new RegExp(`const ${name} = (\\[[^\\]]*\\])`, "s"))[1].replace(/\s+/g, " "));
 const roles = [...new Set(["CONTROL_KEYS", "STATUS_KEYS", "BADGE_KEYS", "MEASURE_KEYS", "BINARY_KEYS"].flatMap(list)
   .concat(["reachable", "battery_low"]))];

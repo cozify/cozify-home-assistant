@@ -29,7 +29,7 @@ const KEYS = ["nilm_unknown", "nilm_last", "nilm_active", "nilm_today", "nilm_ba
   "nilm_rename", "nilm_confirm", "nilm_forget", "nilm_choice_1", "nilm_choice_2", "nilm_choice_3",
   "nilm_make", "nilm_model", "nilm_type", "nilm_type_custom", "nilm_edit_make", "nilm_edit_model", "nilm_edit_type",
   "nilm_edit_type_custom", "nilm_learning", "nilm_show_in_dashboard"];
-const source = (await import("node:fs")).readFileSync(file, "utf8");
+const source = (await import("node:fs")).readFileSync(file, "utf8").replaceAll("\r\n", "\n");
 const TEXTS = (() => {
   const at = source.indexOf("const STR = {");
   return new Function(source.slice(at, source.indexOf("\n};\n", at) + 3) + "\nreturn STR;")();
