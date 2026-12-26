@@ -4,7 +4,8 @@ Usage: python3 tools/pr_check.py [--base REF] [--base-ref BRANCH]
 
 Without --base it checks the files in the tree. With --base (the pull request's base commit) it also
 checks the commits since then and that the manifest version did not go backwards. With --base-ref (the
-branch the pull request targets) it checks that the pull request goes to main.
+branch the pull request targets) it checks that the pull request goes to main or to the branch that
+collects a coming version (feature/next-N).
 """
 
 from __future__ import annotations
@@ -40,6 +41,10 @@ TOOL_TRAILERS = re.compile(
 SERIAL = re.compile(r"\bSN-[A-Z]\d{2}-(?!0000\b)\d{4}\b")
 HUB_ID = re.compile(r"\b[0-9a-f]{8}-[0-9a-f]{4}-1[0-9a-f]{3}-[0-9a-f]{4}-(?!0)[0-9a-f]{12}\b")
 TEXT_SUFFIXES = {".py", ".md", ".json", ".js", ".yaml", ".yml", ".txt"}
+
+
+# Where a pull request may go: main, or the branch that collects a coming version (AGENTS.md, Development flow).
+BASE_BRANCH = re.compile(r"main|feature/next-\d+")
 
 
 def git(*args: str) -> str:
@@ -120,8 +125,8 @@ def main() -> int:
     parser.add_argument("--base-ref", help="the branch the pull request targets")
     args = parser.parse_args()
     problems = check_tree() + (check_since(args.base) if args.base else [])
-    if args.base_ref and args.base_ref != "main":
-        problems.append(f"the pull request targets {args.base_ref}: pull requests go to main (no stacked or release branches)")
+    if args.base_ref and not BASE_BRANCH.fullmatch(args.base_ref):
+        problems.append(f"the pull request targets {args.base_ref}: pull requests go to main or feature/next-N (no stacked or release branches)")
     for problem in problems:
         print(f"::error::{problem}")
     print("pull request checks: " + (f"{len(problems)} problem(s)" if problems else "ok"))
