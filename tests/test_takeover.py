@@ -199,6 +199,22 @@ async def test_moved_shared_library_switch_still_controls_the_meter(hass, mock_h
     assert hass.states.get(switch.entity_id).state == "on"
 
 
+async def test_the_alarm_settings_of_the_old_han_come_along(hass, mock_han, hass_storage):  # noqa: F811
+    mock_han()
+    _old_han(hass)
+    hass_storage[f"cozify_han_alarms_{HAN_ID}"] = {
+        "version": 1, "minor_version": 1, "key": f"cozify_han_alarms_{HAN_ID}",
+        "data": {"month": "2026-01", "peak_w": 4200.0, "warn_pct": 70.0, "effect_limit_w": 6000.0, "periods": 2.0}}
+    entry = await _moved(hass, HAN_ID)
+    alarms = entry.runtime_data.alarms.alarms
+    assert (alarms.warn_pct, alarms.effect_limit_w, alarms.periods) == (70.0, 6000.0, 2.0)
+    entry.runtime_data.alarms.set_option("warn_pct", 85.0)
+    assert await hass.config_entries.async_reload(entry.entry_id)      # from here on its own settings count
+    await hass.async_block_till_done()
+    alarms = entry.runtime_data.alarms.alarms
+    assert (alarms.warn_pct, alarms.effect_limit_w) == (85.0, 6000.0)
+
+
 async def test_a_loaded_old_entry_is_refused_in_the_form(hass, mock_han):  # noqa: F811
     mock_han()
     old, _device, _area = _old_han(hass, disabled=False)

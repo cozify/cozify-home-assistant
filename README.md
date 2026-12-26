@@ -141,7 +141,7 @@ A Cozify HAN whose integration (1.1) learned appliances: the moved HAN learns by
 What changes, and needs a look in your automations and dashboards:
 
 - **Actions** are `cozify.*` (`cozify.label_cycle`, `cozify.learn_from_history`, …) instead of `cozify_han.*`.
-- **Events** are `cozify_appliance_detected` and `cozify_unknown_appliance` instead of `cozify_han_…`.
+- **Events** are `cozify_appliance_detected` and `cozify_unknown_appliance` instead of `cozify_han_…`, and the alarms' event is `cozify_alarm` instead of `cozify_han_alarm`.
 - **Devices are new**: the user's names, areas and labels come along, but an automation that picked a *device* (a device trigger, condition or action) must pick it again. Automations that use entities are not affected.
 - The dashboards stay `custom:cozify-han` and `custom:cozify-energy`.
 
