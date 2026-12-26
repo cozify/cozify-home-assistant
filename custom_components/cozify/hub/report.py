@@ -6,9 +6,8 @@ and the user sees everything that is sent.
 
 The layout is the shared standard (docs/PROBLEM_REPORT_STANDARD.md): a head, "Summary of the data:" and as many
 details as fit in a mail link; the report file has all of it and ends with the whole report as JSON between the
-BEGIN and END lines. What is special to a hub: the hub's ID is sent on purpose (the first line and ``data.hub_id``),
-so that support can find the hub; every other id, address, key and every name is replaced by a placeholder
-(``device 3``, ``room 1``) or left out.
+BEGIN and END lines. The hub's ID is not sent: it contains the hub's MAC address. Every id, address, key and name is
+replaced by a placeholder (``device 3``, ``room 1``) or left out.
 """
 from __future__ import annotations
 
@@ -134,8 +133,7 @@ def _iso(ms: Any) -> str | None:
 
 
 def problem_data(hass: HomeAssistant, entry, area: str, clean: Cleaner, anon: Anonymizer) -> dict[str, Any]:
-    """The ``data`` of a problem report, named by what things are (never by entity id) and not yet cleaned.
-    The hub's ID is not in it: it is added after the cleaning, on purpose."""
+    """The ``data`` of a problem report, named by what things are (never by entity id) and not yet cleaned."""
     c = _runtime(entry)
     loaded = getattr(entry, "runtime_data", None) is not None
     api = c.api
@@ -202,7 +200,6 @@ async def async_build(hass: HomeAssistant, entry, area: str, when: str, text: st
     c = _runtime(entry)
     anon = Anonymizer(c)
     clean = Cleaner(hass, entry, anon)
-    hub_id = entry.data.get(CONF_HUB_ID) or entry.unique_id
     report = clean.deep({
         "schema": SCHEMA, "product": PRODUCT, "kind": "problem",
         "integration": {"domain": DOMAIN, "name": integration.name, "version": version},
@@ -211,13 +208,10 @@ async def async_build(hass: HomeAssistant, entry, area: str, when: str, text: st
         "report": {"area": area, "when": when, "made": dt_util.utcnow().isoformat(timespec="seconds"), "text": text},
         "data": problem_data(hass, entry, area, clean, anon),
     })
-    # the one id that is sent, on purpose: support finds the hub by it (put in after the cleaning, which masks ids)
-    report["data"] = {"hub_id": hub_id, **report["data"]}
 
     area_en = AREA_EN.get(area, area)
     subject = f"{PRODUCT_NAME} {SUBJECT_WORD}: {area_en} ({version})"
-    head = (f"{integration.name} {version} · Home Assistant {ha_version} · {hass.config.language}"
-            f" · Hub ID {hub_id or 'unknown'}\n"
+    head = (f"{integration.name} {version} · Home Assistant {ha_version} · {hass.config.language}\n"
             f"Problem: {area_en}\nWhen: {WHEN_EN.get(when, when)}\n\nWhat happened:\n{text.strip() or '-'}\n")
     told = "\n" + summary(report)
     more = "\nMore is in the report file from the same page; attach it if you can.\n"

@@ -147,8 +147,8 @@ See [UI_STANDARD.md](UI_STANDARD.md).
 the hub, and a report file with the full data. Nothing is sent from Home Assistant: you read the mail and the file,
 and your own mail app sends them. The form asks **What is it about?** (a device, a device type that is not supported
 well, rules, scenes, wrong values, the connection, the dashboard or something else), **When did it happen?** and
-**What happened?**. The hub's ID is sent on purpose, so that support can find the hub; other serial numbers, network
-and MAC addresses, keys, mail addresses, entity ids and the names of rooms, devices, rules and scenes are not (they
+**What happened?**. The hub's ID is not sent, because it contains the hub's MAC address; nor are serial numbers, network
+and MAC addresses, keys, mail addresses, entity ids and the names of rooms, devices, rules and scenes (they
 are written as device 1, rule 1 and so on). A new kind of device that works badly is reported the same way: choose
 *A device type that is not supported well*, and the report carries what the hub says about it.
 
