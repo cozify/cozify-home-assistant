@@ -163,3 +163,13 @@ async def test_scenes_and_rules_are_not_removed_when_the_hub_lists_no_devices_of
     from custom_components.cozify.hub import _remove_entities_no_longer_made
     _remove_entities_no_longer_made(hass, entry, entry.runtime_data)
     assert ent.async_get(made.entity_id) is not None
+
+
+async def test_shutdown_stops_hub_polls(hass, hub_api, entry):
+    from homeassistant.const import EVENT_HOMEASSISTANT_STOP
+
+    hass.bus.async_fire(EVENT_HOMEASSISTANT_STOP)
+    await hass.async_block_till_done()
+    hub_api["poll"].reset_mock()
+    await entry.runtime_data.async_refresh()
+    hub_api["poll"].assert_not_awaited()
