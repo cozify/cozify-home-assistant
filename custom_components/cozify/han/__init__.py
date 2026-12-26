@@ -26,6 +26,9 @@ PLATFORMS = list(dict.fromkeys(["sensor", "binary_sensor", "select", "number", "
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: HanConfigEntry) -> bool:
+    from ..energy.takeover import async_adopt_hub_reader, hub_readers
+
+    readers = hub_readers(hass)
     # the registry entries of an imported Cozify HAN move here before anything creates entities
     await async_take_over(hass, entry)
     # ... and what a Cozify HAN 1.1 learned, before anything opens the learning's database
@@ -41,8 +44,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: HanConfigEntry) -> bool:
     await entry.runtime_data.alarms.async_start()
     _retitle(hass, entry)
     # what a hub learned of this HAN before it was added directly (the HAN is known now: its uuid and serial)
-    from ..energy.takeover import async_adopt_hub_reader
-    await async_adopt_hub_reader(hass, entry)
+    await async_adopt_hub_reader(hass, entry, readers)
     entry.runtime_data.options = dict(entry.options)    # settings that came along are not a change to reload for
     # Reloads only when the options change (compared with the options the entry was loaded with)
     entry.async_on_unload(entry.add_update_listener(update_listener))

@@ -528,6 +528,33 @@ def test_an_old_hub_is_recognised_by_its_hub_id(hass):
 
 # --- a HAN behind a hub: one device -------------------------------------------------------------------
 
+async def test_hub_reloading_during_han_move_keeps_learning_switch_ids(hass, mock_han, hub_api):
+    from custom_components.cozify import han
+
+    mock_han()
+    hub_api["get_devices"].return_value = {**DEVICES, "dev-han": HAN_READER}
+    _, device, _ = _old_han(hass)
+    _old_hub(hass, han_device=device)
+    hub = await _moved(hass, HUB_ENTRY)
+    reg = er.async_get(hass)
+    switches = {key: reg.async_get_entity_id("switch", DOMAIN, f"hub_dev-han_{key}")
+                for key in ("nilm_learning", "nilm_show_in_dashboard")}
+    assert all(switches.values())
+
+    async def unload_during_move(hass, entry):
+        # The hub has no runtime data during a reload. Only the hub knew the reader's UUID.
+        assert await hass.config_entries.async_unload(hub.entry_id)
+        await takeover.async_take_over(hass, entry)
+
+    with patch.object(han, "async_take_over", unload_during_move):
+        direct = await _moved(hass, HAN_ID)
+    assert await hass.config_entries.async_setup(hub.entry_id)
+    await hass.async_block_till_done()
+    for key, entity_id in switches.items():
+        assert reg.async_get_entity_id("switch", DOMAIN, f"{direct.entry_id}_{key}") == entity_id
+        assert reg.async_get_entity_id("switch", DOMAIN, f"hub_dev-han_{key}") is None
+
+
 @pytest.mark.parametrize("han_first", [True, False])
 @pytest.mark.parametrize("match", ["uuid", "serial"])
 async def test_a_han_behind_the_hub_stays_one_device_in_either_order(hass, mock_han, hub_api, han_first, match):  # noqa: F811

@@ -241,7 +241,22 @@ async def async_adopt_all(hass: HomeAssistant, host) -> None:
 # before its learning starts. The hub's own clean-up of the reader's device leaves the learning entities alone
 # (hub/__init__.py), so whichever runs first, nothing is lost.
 
-def _reader_keys(hass: HomeAssistant, han_entry) -> list[tuple]:
+def _hub_devices(hub):
+    return (getattr(getattr(hub, "runtime_data", None), "data", None) or {}).get("devices")
+
+
+def hub_readers(hass: HomeAssistant) -> dict:
+    """Keep the reader identities across a hub reload triggered by moving the HAN device."""
+    from ..common import entries
+    from ..hub.han_link import HAN_READER
+    from .const import KIND_HUB
+
+    return {hub.entry_id: {key: device for key, device in (_hub_devices(hub) or {}).items()
+                           if device.get("type") == HAN_READER}
+            for hub in entries(hass, KIND_HUB)}
+
+
+def _reader_keys(hass: HomeAssistant, han_entry, before: dict) -> list[tuple]:
     """(hub entry, reader device id) of every hub's reader that is this HAN."""
     from ..common import entries
     from ..hub.han_link import HAN_READER, han_serial
@@ -254,7 +269,9 @@ def _reader_keys(hass: HomeAssistant, han_entry) -> list[tuple]:
     dev_reg = dr.async_get(hass)
     found: dict[tuple, None] = {}
     for hub in entries(hass, KIND_HUB):
-        devices = ((getattr(getattr(hub, "runtime_data", None), "data", None) or {}).get("devices") or {})
+        devices = _hub_devices(hub)
+        if devices is None:
+            devices = before.get(hub.entry_id, {})
         for device_id, device in devices.items():
             if device.get("type") != HAN_READER:
                 continue
@@ -271,9 +288,9 @@ def _reader_keys(hass: HomeAssistant, han_entry) -> list[tuple]:
     return list(found)
 
 
-async def async_adopt_hub_reader(hass: HomeAssistant, han_entry) -> None:
+async def async_adopt_hub_reader(hass: HomeAssistant, han_entry, before: dict) -> None:
     """At a Cozify HAN's setup, before its learning starts: what a hub learned of this HAN comes here."""
-    for hub, device_id in _reader_keys(hass, han_entry):
+    for hub, device_id in _reader_keys(hass, han_entry, before):
         locks = hass.data.setdefault(DOMAIN, {}).setdefault("adopt_locks", {})
         async with locks.setdefault(han_entry.entry_id, asyncio.Lock()):
             await _async_adopt_reader(hass, han_entry, hub, device_id)
