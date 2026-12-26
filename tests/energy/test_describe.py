@@ -119,3 +119,20 @@ def test_a_dishwasher_and_a_washing_machine_at_the_same_power_are_asked_about():
     between = close(2030.0)                         # as close to the one as to the other: asked, not picked
     assert between.label is None and between.status == "new"
     assert {"Dishwasher (heating)", "Washing machine (heating)"} <= {s.name for s, _ in between.alternatives}
+
+
+def test_a_model_the_catalogue_knows_wins_over_the_ai():
+    assert describe.understand("Xyzzy", "Miele WMH 121 WPS", {"kind": "oven"})["base"] == "washer_heat"
+    assert describe.understand("Xyzzy", "Surrar", {"kind": "oven"})["base"] == "oven"
+
+
+def test_a_changed_or_removed_description_leaves_nothing_behind():
+    lib = Library.load_seed("en")
+    lib.skip = {"sauna_heater"}                                         # the household has no sauna
+    generic = describe.understand("Tumble dryer", "")["base"]
+    describe.apply(lib, [{"name": "Tumble dryer", "model": "", "text": ""}])
+    assert any(s.id == "desc:tumbledryer" for s in lib.sigs) and lib.skip == {"sauna_heater", generic}
+    describe.apply(lib, [{"name": "Tumble dryer", "model": "Miele TWE720 WP", "text": ""}])      # a heat pump: no 2 kW step
+    assert not [s for s in lib.sigs if s.id.startswith("desc:")] and generic in lib.skip
+    describe.apply(lib, [])
+    assert not [s for s in lib.sigs if s.id.startswith("desc:")] and lib.skip == {"sauna_heater"}
