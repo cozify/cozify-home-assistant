@@ -95,6 +95,18 @@ def _is_delta(delta: Any) -> bool:
                for item in delta["polls"])
 
 
+def _is_record(attribute: str, value: Any) -> bool:
+    """Whether a changed object has the shape the rest of the integration reads."""
+    if not isinstance(value, dict):
+        return False
+    if attribute == "devices":
+        return (value.get("state") is None or isinstance(value["state"], dict)) \
+            and (value.get("capabilities") is None or isinstance(value["capabilities"], (dict, list)))
+    if attribute == "rules":
+        return value.get("config") is None or isinstance(value["config"], dict)
+    return True
+
+
 def _norm(name: str) -> str:
     return " ".join(str(name).casefold().split())
 
@@ -225,9 +237,6 @@ class CozifyHubCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         """Merge the hub's delta into what is kept; a full delta replaces the kinds it holds."""
         full = bool(delta.get("full"))
         before = {attribute: dict(getattr(self, attribute)) for _, attribute in DELTA_COLLECTIONS.values()}
-        timestamp = delta.get("timestamp")
-        if isinstance(timestamp, int) and not isinstance(timestamp, bool):
-            self._timestamp = timestamp
         for item in delta["polls"]:
             kind = item.get("type") if isinstance(item, dict) else None
             mapping = DELTA_COLLECTIONS.get(kind) if isinstance(kind, str) else None
@@ -241,6 +250,10 @@ class CozifyHubCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             for object_id, value in (item.get(key) or {}).items():
                 if value is None:
                     store.pop(object_id, None)
+                elif not _is_record(attribute, value):
+                    _LOGGER.debug("Ignoring a malformed change")
+                    if object_id in before[attribute]:  # also in a full delta: what was known stays
+                        store.setdefault(object_id, before[attribute][object_id])
                 elif attribute == "devices" and object_id in store:
                     merged = {**store[object_id], **value}
                     if isinstance(value.get("state"), dict):  # a changed state holds only what changed
@@ -248,6 +261,9 @@ class CozifyHubCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     store[object_id] = merged
                 else:
                     store[object_id] = value
+        timestamp = delta.get("timestamp")
+        if isinstance(timestamp, int) and not isinstance(timestamp, bool):
+            self._timestamp = timestamp  # only now: a change that was not kept is asked for again
         if any(getattr(self, attribute) != was for attribute, was in before.items()):
             self._revision += 1
         self._detect_alerts()
