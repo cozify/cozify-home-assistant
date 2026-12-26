@@ -134,6 +134,7 @@ async def test_an_answer_that_is_not_a_delta_is_a_failed_poll(hass, hub_api, ans
     await _poll(hass)
     assert not entry.runtime_data.last_update_success
     assert any("unexpected answer to the poll" in r.getMessage() for r in caplog.records)
+    assert "not a delta" not in caplog.text
     assert hass.states.get("light.hall_ceiling").state == "unavailable"
 
 
