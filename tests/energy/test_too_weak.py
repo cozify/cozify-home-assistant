@@ -109,3 +109,18 @@ def test_the_one_total_power_guards_are_still_there():
     assert name_fits([seed], "Fridge", 3, 6000.0, True) is False           # a fridge is not 6 kW, phases or not
     assert name_fits([seed], "Fridge", 3, 100.0, True) is True             # only the power counts when blind
     assert name_fits([seed], "Fridge", 3, 100.0) is False
+
+
+@pytest.mark.parametrize("fallback", [False, True])
+def test_live_short_pulses_need_more_than_one_short_example(monkeypatch, fallback):
+    store = Store(":memory:")
+    engine = NilmEngine(store)
+    if fallback:
+        seed = next(s for s in engine.library.sigs if s.source == "seed")
+        monkeypatch.setattr(engine.library, "match", lambda *args, **kwargs: [(seed, 0.9)])
+    for i in range(3):
+        engine.label(_cycle(store, 1000 * i, 1800, 8), "Kettle", "kitchen")
+        t = 1000 * i + 100
+        result = engine._close(Cycle(t, t + 8, [1800, 0, 0], [0, 0, 0], 2.0))
+        assert result.sig.source == "personal"
+        assert result.label == ("Kettle" if i == 2 else None)

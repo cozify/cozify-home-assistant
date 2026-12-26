@@ -69,6 +69,7 @@ class Signature:
     hours: dict | None = None          # added to the score by the time of day, e.g. {"night": 0.12}
     model: str = ""                    # brand and model, when the signature is of a known model
     sorted_split: bool = False         # the split is compared without the phase names (a shared signature)
+    longest_example_s: float = 0.0    # measured duration before the matching range is widened
 
 
 def bucket_of(phases: int, total_w: float) -> str:
