@@ -16,7 +16,7 @@ from custom_components.cozify import takeover
 from custom_components.cozify.han.names import local as local_name
 from custom_components.cozify.const import KIND, KIND_HAN, OLD_HAN_DOMAIN
 
-from .conftest import HOST
+from .conftest import HAN_INFO, HOST
 
 
 def _power(hass, entry):
@@ -34,10 +34,10 @@ async def test_an_entry_from_before_1_1_1_keeps_english_names(hass, mock_han):
     """Cozify HAN 1.0.14 named its entities in English: an entry it made is imported with English names."""
     mock_han()
     hass.config.language = "fi"
-    old = MockConfigEntry(domain=OLD_HAN_DOMAIN, data={CONF_HOST: HOST}, entry_id="old", version=1, minor_version=1)
+    old = MockConfigEntry(domain=OLD_HAN_DOMAIN, unique_id=HAN_INFO["uuid"], data={CONF_HOST: HOST}, entry_id="old", version=1, minor_version=1)
     data, options = takeover.import_entry(old)
     assert options[ENTITY_NAMES] == NAMES_ENGLISH
-    entry = MockConfigEntry(domain=DOMAIN, data=data, options=options, entry_id="new")   # the old one is gone
+    entry = MockConfigEntry(domain=DOMAIN, unique_id=HAN_INFO["uuid"], data=data, options=options, entry_id="new")   # the old one is gone
     await _start(hass, entry)
     entity_id, name = _power(hass, entry)
     assert name == "Cozify HAN SN-TEST Power Import Total" and entity_id.startswith("sensor.cozify_han_")
@@ -46,7 +46,7 @@ async def test_an_entry_from_before_1_1_1_keeps_english_names(hass, mock_han):
 async def test_a_new_entry_has_english_names_in_every_language_and_the_option_switches_them(hass, mock_han):
     mock_han()
     hass.config.language = "fi"
-    entry = MockConfigEntry(domain=DOMAIN, data={KIND: KIND_HAN, CONF_HOST: HOST}, entry_id="new")
+    entry = MockConfigEntry(domain=DOMAIN, unique_id=HAN_INFO["uuid"], data={KIND: KIND_HAN, CONF_HOST: HOST}, entry_id="new")
     await _start(hass, entry)
     entity_id, name = _power(hass, entry)
     assert (entity_id, name) == ("sensor.cozify_han_power_import_total", "Cozify HAN SN-TEST Power Import Total")
@@ -64,10 +64,10 @@ async def test_a_new_entry_has_english_names_in_every_language_and_the_option_sw
 async def test_an_entry_imported_from_1_1_1_or_later_keeps_the_language_it_followed(hass, mock_han):
     mock_han()
     hass.config.language = "sv"
-    old = MockConfigEntry(domain=OLD_HAN_DOMAIN, data={CONF_HOST: HOST}, entry_id="later", version=1, minor_version=3)
+    old = MockConfigEntry(domain=OLD_HAN_DOMAIN, unique_id=HAN_INFO["uuid"], data={CONF_HOST: HOST}, entry_id="later", version=1, minor_version=3)
     data, options = takeover.import_entry(old)
     assert options[ENTITY_NAMES] == NAMES_LANGUAGE
-    entry = MockConfigEntry(domain=DOMAIN, data=data, options=options, entry_id="new")
+    entry = MockConfigEntry(domain=DOMAIN, unique_id=HAN_INFO["uuid"], data=data, options=options, entry_id="new")
     await _start(hass, entry)
     assert _power(hass, entry)[1].endswith("Total") is False
 
@@ -86,13 +86,13 @@ async def test_the_names_of_the_settings_and_alarm_entities_are_translated_to_bo
 async def test_an_explicit_choice_survives_the_import(hass, mock_han):
     mock_han()
     hass.config.language = "sv"
-    old = MockConfigEntry(domain=OLD_HAN_DOMAIN, data={CONF_HOST: HOST}, entry_id="chosen", version=1, minor_version=1,
+    old = MockConfigEntry(domain=OLD_HAN_DOMAIN, unique_id=HAN_INFO["uuid"], data={CONF_HOST: HOST}, entry_id="chosen", version=1, minor_version=1,
                           options={ENTITY_NAMES: NAMES_LANGUAGE})
     data, options = takeover.import_entry(old)
     assert options[ENTITY_NAMES] == NAMES_LANGUAGE
-    other = MockConfigEntry(domain=OLD_HAN_DOMAIN, data={CONF_HOST: HOST}, version=1, minor_version=1,
+    other = MockConfigEntry(domain=OLD_HAN_DOMAIN, unique_id=HAN_INFO["uuid"], data={CONF_HOST: HOST}, version=1, minor_version=1,
                             options={ENTITY_NAMES: NAMES_LANGUAGE})
     assert takeover.import_entry(other)[1][ENTITY_NAMES] == NAMES_LANGUAGE
-    entry = MockConfigEntry(domain=DOMAIN, data=data, options=options, entry_id="new")
+    entry = MockConfigEntry(domain=DOMAIN, unique_id=HAN_INFO["uuid"], data=data, options=options, entry_id="new")
     await _start(hass, entry)
     assert not _power(hass, entry)[1].endswith("Total")

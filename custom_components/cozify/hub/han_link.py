@@ -5,9 +5,7 @@ HAN entry of this integration, the hub makes no device of its own for it: its st
 strength) join the HAN entry's device, hidden by default, and its measurements are left to the HAN entry,
 which reads the meter itself.
 
-A uuid the hub reports decides: it is the HAN entry's unique id (and its device's identifier). Without one,
-the serial number in the hub's model ("HAN SN-…") is matched with the HAN device's serial number; the hub's
-own device id may be the uuid too.
+Use only an explicit UUID reported by the hub to link a reader.
 """
 from __future__ import annotations
 
@@ -17,6 +15,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
 
 from ..common import entries
+from ..han.identity import reader_uuid
 from .const import DOMAIN, KIND_HAN
 
 HAN_READER = "HAN_READER"
@@ -36,20 +35,12 @@ def han_serial(device: dict) -> str | None:
     return None
 
 
-def _han_uuids(device: dict) -> set[str]:
-    """The uuids the HAN may have: the one the hub reports, otherwise its hub id (which may be the uuid)."""
-    if device.get("uuid"):
-        return {str(device["uuid"]).lower()}
-    return {str(device["id"]).lower()} if device.get("id") else set()
-
-
 def has_han_entry(hass: HomeAssistant, device: dict) -> bool:
     """A HAN the hub reads that is set up as a Cozify HAN entry (by the uuid the hub reports), whether or not the
     entry has made its device yet: while it sets up, the hub must not take the reader's learning back."""
-    if device.get("type") != HAN_READER or not device.get("uuid"):
-        return False
-    uuids = _han_uuids(device)
-    return any((e.unique_id or "").lower() in uuids for e in entries(hass, KIND_HAN) if not e.disabled_by)
+    uuid = reader_uuid(device.get("uuid"))
+    return device.get("type") == HAN_READER and uuid is not None and any(
+        reader_uuid(e.unique_id) == uuid for e in entries(hass, KIND_HAN) if not e.disabled_by)
 
 
 def find_han_device(hass: HomeAssistant, device: dict) -> dr.DeviceEntry | None:
@@ -59,16 +50,15 @@ def find_han_device(hass: HomeAssistant, device: dict) -> dr.DeviceEntry | None:
     the HAN is the same device either way."""
     if device.get("type") != HAN_READER:
         return None
-    # a uuid the hub reports decides; the serial number (from a name that a user may edit) only without one
-    serial, uuids = (None if device.get("uuid") else han_serial(device)), _han_uuids(device)
+    uuid = reader_uuid(device.get("uuid"))
+    if uuid is None:
+        return None
     dev_reg = dr.async_get(hass)
     for entry in entries(hass, KIND_HAN):
-        if entry.disabled_by:
+        if entry.disabled_by or reader_uuid(entry.unique_id) != uuid:
             continue
         for candidate in dr.async_entries_for_config_entry(dev_reg, entry.entry_id):
-            ids = {str(ident).lower() for domain, ident in candidate.identifiers if domain == DOMAIN}
-            if (entry.unique_id or "").lower() in uuids or uuids & ids or (
-                    serial and (candidate.serial_number or "").upper() == serial):
+            if (DOMAIN, uuid) in candidate.identifiers:
                 return candidate
     return None
 

@@ -217,6 +217,7 @@
     "abort": {
       "already_configured": "Detta är redan konfigurerat. En ändrad adress har uppdaterats.",
       "reconfigure_successful": "Mätaren ändrades.",
+      "another_han": "En annan Cozify HAN svarar på den här adressen.",
       "no_identity": "Enheten svarade men berättade inte vilken Cozify HAN den är.",
       "reauth_successful": "Inloggningen lyckades.",
       "hub_not_on_account": "Denna HUB finns inte på det Cozify-konto du loggade in med.",

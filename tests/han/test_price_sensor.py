@@ -11,13 +11,13 @@ from custom_components.cozify.han.const import DOMAIN
 from custom_components.cozify.han.sensor import CozifyPriceSensor
 from custom_components.cozify.const import KIND, KIND_HAN
 
-from .conftest import HOST, PRICES
+from .conftest import UUID, HOST, PRICES
 
 ENTITY_ID = "sensor.cozify_han_current_electricity_price"
 
 
 async def _setup(hass):
-    entry = MockConfigEntry(domain=DOMAIN, data={KIND: KIND_HAN, CONF_HOST: HOST}, entry_id="test_entry")
+    entry = MockConfigEntry(domain=DOMAIN, unique_id=UUID, data={KIND: KIND_HAN, CONF_HOST: HOST}, entry_id="test_entry")
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()

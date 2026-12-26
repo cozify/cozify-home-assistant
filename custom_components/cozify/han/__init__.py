@@ -29,6 +29,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: HanConfigEntry) -> bool:
     from ..energy.takeover import async_adopt_hub_reader, hub_readers
 
     readers = hub_readers(hass)
+    # Read the HAN first: if it does not answer, Home Assistant retries the setup later
+    entry.runtime_data = await async_setup_han(hass, entry)
     # the registry entries of an imported Cozify HAN move here before anything creates entities
     await async_take_over(hass, entry)
     # ... and what a Cozify HAN 1.1 learned, before anything opens the learning's database
@@ -37,8 +39,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: HanConfigEntry) -> bool:
     # ... and what a release candidate's appliance learning entry learned for this HAN
     from ..energy.takeover import async_adopt_all
     await async_adopt_all(hass, entry)
-    # Read the HAN first: if it does not answer, Home Assistant retries the setup later
-    entry.runtime_data = await async_setup_han(hass, entry)
     # The alarms read every update of the meter; their entities are on the binary sensor and number platforms
     entry.runtime_data.alarms = AlarmRuntime(hass, entry, entry.runtime_data.coordinator)
     await entry.runtime_data.alarms.async_start()

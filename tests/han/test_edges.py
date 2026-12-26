@@ -19,7 +19,7 @@ from ..common import MockConfigEntry, async_fire_time_changed
 from .conftest import CONFIG, HAN_INFO, HOST, METER, PRICES
 
 
-async def _setup(hass, options=None, entry_id="edge_entry", unique_id=None):
+async def _setup(hass, options=None, entry_id="edge_entry", unique_id=HAN_INFO["uuid"]):
     entry = MockConfigEntry(domain=DOMAIN, data={KIND: KIND_HAN, CONF_HOST: HOST}, options={"prefer_sse": False, **(options or {})},
                             entry_id=entry_id, unique_id=unique_id)
     entry.add_to_hass(hass)
@@ -77,15 +77,15 @@ async def test_status_pushed_by_the_han_replaces_the_cached_copy(hass, aioclient
     assert extras["status"]["online"] is False and "realtime" not in extras
 
 
-async def test_the_unique_id_is_set_when_the_han_tells_its_identity_later(hass, aioclient_mock):
-    """A HAN that answers /han without its identity at first gets its unique id from a later status."""
+async def test_setup_waits_until_the_han_confirms_the_uuid(hass, aioclient_mock):
     _mock(aioclient_mock, han={})
-    entry = await _setup(hass)
-    assert entry.unique_id is None
+    entry = MockConfigEntry(domain=DOMAIN, data={KIND: KIND_HAN, CONF_HOST: HOST},
+                            options={"prefer_sse": False}, unique_id=HAN_INFO["uuid"])
+    entry.add_to_hass(hass)
+    assert not await hass.config_entries.async_setup(entry.entry_id)
+    await hass.config_entries.async_unload(entry.entry_id)
     _mock(aioclient_mock)
-    with patch.object(coordinator_mod, "monotonic", return_value=10**9):
-        async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=10))
-        await hass.async_block_till_done()
+    assert await hass.config_entries.async_setup(entry.entry_id)
     assert entry.unique_id == HAN_INFO["uuid"]
 
 
@@ -238,12 +238,9 @@ async def test_firmware_without_sse_is_asked_again_after_the_long_wait():
 async def test_another_han_at_the_address_at_setup_waits_and_the_coordinator_is_shut_down(hass, aioclient_mock):
     from homeassistant.config_entries import ConfigEntryState
 
-    from custom_components.cozify.han.identity import AnotherHan
-
-    _mock(aioclient_mock)
+    _mock(aioclient_mock, han={**HAN_INFO, "uuid": "00000000-0000-0000-0000-0000000000ff"})
     entry = MockConfigEntry(domain=DOMAIN, data={KIND: KIND_HAN, CONF_HOST: HOST}, options={"prefer_sse": False},
-                            entry_id="other_han")
+                            entry_id="other_han", unique_id=HAN_INFO["uuid"])
     entry.add_to_hass(hass)
-    with patch.object(coordinator_mod, "_async_setup_identity", side_effect=AnotherHan("a different HAN")):
-        assert not await hass.config_entries.async_setup(entry.entry_id)
+    assert not await hass.config_entries.async_setup(entry.entry_id)
     assert entry.state is ConfigEntryState.SETUP_RETRY

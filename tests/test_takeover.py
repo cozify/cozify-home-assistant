@@ -151,7 +151,7 @@ async def test_a_cozify_han_entry_moves_with_its_entities_and_device(hass, mock_
     assert _entities(hass, HAN_ID) == {}
 
     device, = dr.async_entries_for_config_entry(dr.async_get(hass), entry.entry_id)
-    assert device.identifiers == {(DOMAIN, UUID)} and (dr.CONNECTION_NETWORK_MAC, MAC) in device.connections
+    assert device.identifiers == {(DOMAIN, UUID)} and (dr.CONNECTION_NETWORK_MAC, MAC) not in device.connections
     assert (device.name_by_user, device.serial_number) == ("Meter", HAN_INFO["serial"])
     assert ar.async_get(hass).async_get_area(device.area_id).name == "Utility room"
     assert dr.async_entries_for_config_entry(dr.async_get(hass), HAN_ID) == []          # the old one is gone
@@ -385,7 +385,7 @@ def _han_zeroconf(host=HOST):
     return ZeroconfServiceInfo(
         ip_address=ip_address(host), ip_addresses=[ip_address(host)], port=80, hostname="Cozify-HAN-A01-0000.local.",
         type="_cozify._tcp.local.", name="Cozify-HAN-A01-0000._cozify._tcp.local.",
-        properties={"vendor": "Cozify", "model": "HAN"})
+        properties={"vendor": "Cozify", "model": "HAN", "uuid": UUID})
 
 
 def _hub_zeroconf():
@@ -438,30 +438,13 @@ async def test_a_han_added_by_address_moves_its_old_entry(hass, mock_han):  # no
 
 @pytest.mark.parametrize("old_unique_id", [SERIAL, HAN_INFO["serial"], MAC, None],
                          ids=["other-serial", "serial", "mac", "none"])
-def test_old_han_entries_of_every_release_are_recognised(hass, old_unique_id):
-    """By the uuid (1.1.1 and later), the serial or the MAC (earlier) or, without a unique id, by the address."""
+def test_old_han_requires_uuid_even_when_address_and_mac_match(hass, old_unique_id):
     old = MockConfigEntry(domain="cozify_han", entry_id=HAN_ID, unique_id=old_unique_id, data={"host": HOST})
     old.add_to_hass(hass)
-    found = takeover.old_han_entry(hass, HAN_INFO, HOST)
-    assert found is (None if old_unique_id == SERIAL else old)        # SERIAL is another HAN's
-    assert takeover.old_han_entry(hass, HAN_INFO, "192.0.2.99") is (old if old_unique_id not in (SERIAL, None)
-                                                                    else None)
-
-
-def test_an_old_han_without_a_unique_id_is_recognised_by_its_devices_mac(hass):
-    old = MockConfigEntry(domain="cozify_han", entry_id=HAN_ID, unique_id=None, data={"host": "192.0.2.99"})
-    old.add_to_hass(hass)
-    dr.async_get(hass).async_get_or_create(config_entry_id=HAN_ID, identifiers={("cozify_han", MAC.upper())})
-    assert takeover.old_han_entry(hass, HAN_INFO, HOST) is old
-
-
-def test_an_old_han_whose_device_has_another_mac_is_not_taken_by_its_address(hass):
-    """An address can have been given to another HAN since: a MAC that does not match wins over it."""
-    old = MockConfigEntry(domain="cozify_han", entry_id=HAN_ID, unique_id=None, data={"host": HOST})
-    old.add_to_hass(hass)
-    dr.async_get(hass).async_get_or_create(config_entry_id=HAN_ID,
-                                           connections={(dr.CONNECTION_NETWORK_MAC, "11:22:33:44:55:66")})
-    assert takeover.old_han_entry(hass, HAN_INFO, HOST) is None
+    dr.async_get(hass).async_get_or_create(config_entry_id=HAN_ID, identifiers={("cozify_han", MAC)},
+                                           connections={(dr.CONNECTION_NETWORK_MAC, MAC)})
+    assert takeover.old_han_entry(hass, HAN_INFO) is None
+    assert old not in takeover.candidates(hass)
 
 
 async def test_the_moved_han_takes_the_address_it_answered_at(hass, mock_han):  # noqa: F811
@@ -556,15 +539,11 @@ async def test_hub_reloading_during_han_move_keeps_learning_switch_ids(hass, moc
 
 
 @pytest.mark.parametrize("han_first", [True, False])
-@pytest.mark.parametrize("match", ["uuid", "serial"])
-async def test_a_han_behind_the_hub_stays_one_device_in_either_order(hass, mock_han, hub_api, han_first, match):  # noqa: F811
+async def test_a_han_behind_the_hub_stays_one_device_in_either_order(hass, mock_han, hub_api, han_first):  # noqa: F811
     """The old hub had put its signal strength entity of the HAN on the old HAN integration's device, hidden.
     Whichever entry is imported first, it ends on the new HAN device, still hidden, and the hub makes no
-    device or measurements of its own for that HAN. The hub tells the HAN by its uuid, or (as the old hub
-    releases matched it) only by the serial number in its model."""
+    device or measurements of its own for that HAN. Both entries report the same UUID."""
     reader = HAN_READER
-    if match == "serial":
-        reader = {k: v for k, v in HAN_READER.items() if k != "uuid"} | {"model": f"HAN {SERIAL}"}
     with patch.dict(HAN_INFO, {"serial": SERIAL}):
         mock_han()
         await _han_behind_the_hub(hass, hub_api, reader, han_first)
@@ -602,9 +581,9 @@ def test_the_learning_switch_of_cozify_han_1_2_is_the_learnings_own_switch_here(
 
 
 def test_the_unique_ids_of_the_kinds_never_meet():
-    old_han = MockConfigEntry(domain="cozify_han", entry_id="01OLDHAN")
+    old_han = MockConfigEntry(domain="cozify_han", entry_id="01OLDHAN", unique_id=UUID)
     old_hub = MockConfigEntry(domain="cozify_hub", entry_id="01OLDHUB", version=2)
-    new = MockConfigEntry(domain=DOMAIN, entry_id="01NEW")
+    new = MockConfigEntry(domain=DOMAIN, entry_id="01NEW", unique_id=UUID)
     assert takeover.han_unique_id(old_han, new, "01OLDHAN_pi_1") == "01NEW_pi_1"
     assert takeover.han_unique_id(old_han, new, "01OLDHAN_nilm_status") is None        # the learning's own
     assert takeover.han_unique_id(old_han, new, "someone_else") is None
@@ -620,6 +599,6 @@ def test_the_unique_ids_of_the_kinds_never_meet():
     v1 = MockConfigEntry(domain="cozify_hub", version=1)
     assert takeover.hub_unique_id(v1, new, "cozify_hub_dev-1_selfMotion") == "hub_dev-1_motion"
     assert takeover.hub_unique_id(v1, new, "cozify_hub_dev-1") == "hub_dev-1"
-    assert takeover.han_identifier(old_han, new, "01OLDHAN") == "01NEW"
+    assert takeover.han_identifier(old_han, new, "01OLDHAN") == UUID
     assert takeover.han_identifier(old_han, new, UUID) == UUID
     assert takeover.hub_identifier(old_hub, new, HUB_ID) == f"hub_{HUB_ID}"

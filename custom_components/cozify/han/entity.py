@@ -4,8 +4,7 @@ from __future__ import annotations
 from homeassistant.const import CONF_HOST
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .const import DOMAIN, ENTITY_NAMES, NAMES_ENGLISH, NAMES_LANGUAGE
-from .coordinator import HanData
+from .const import ENTITY_NAMES, NAMES_ENGLISH, NAMES_LANGUAGE
 from .config_flow import han_title
 from .names import PREFIX as NAME_PREFIX, local as local_name
 
@@ -58,13 +57,7 @@ class CozifyBaseEntity(CoordinatorEntity):
 
         version = conf.get("v") or self._device_info_data.get("version")
         serial = self._device_info_data.get("serial")
-        # The identity is decided once per setup (identity.async_reconcile): the HAN's uuid, or what
-        # identified the device before when the HAN has not told its uuid yet. Never a second device.
-        han = getattr(self._entry, "runtime_data", None)
-        identifiers = han.device_identifiers if isinstance(han, HanData) else set()
-        connections = han.device_connections if isinstance(han, HanData) else set()
-        if not identifiers:
-            identifiers = {(DOMAIN, self._device_info_data.get("mac", self._entry.entry_id))}
+        identifiers = self._entry.runtime_data.device_identifiers
 
         manufacturer_id = meter_id.get("manufacturerId")
         device_type = meter_id.get("deviceType")
@@ -93,8 +86,6 @@ class CozifyBaseEntity(CoordinatorEntity):
             "serial_number": serial,  # shows the serial number in the device list
             "configuration_url": f"http://{self._entry.data[CONF_HOST]}/ui",
         }
-        if connections:
-            info["connections"] = set(connections)     # the MAC address links the device, it is not its identity
         return info
 
 

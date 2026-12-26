@@ -138,6 +138,6 @@ Cozify HAN is a Nordic, Finnish key-flag product that brings real-time data from
 
 ## Troubleshooting
 
-- **The HAN is not discovered:** Home Assistant and the HAN must be on the same network, and mDNS must pass between them. Add it by its IP address instead (your router's list of connected devices shows it; its name starts with `cozify-han-`).
+- **The HAN is not discovered:** Home Assistant checks the UUID announced over mDNS against the UUID returned by `/han` at that IP address. Both must match before adding the reader or changing its address. Manual setup also requires a UUID. Older entries identified only by a serial number or MAC address need to be set up again. Add it by its IP address instead (your router's list of connected devices shows it; its name starts with `cozify-han-`).
 - **Nothing answers at the HAN's address:** check that `http://<HAN address>/han` opens in a browser on the same network as Home Assistant.
 - **A HAN's readings stop or the sensors are unavailable:** the diagnostic sensor *Data Source* shows `sse` or `polling` and the last stream error. Give the HAN a fixed address (a DHCP reservation in the router); if its address changes, discovery or **Reconfigure** updates it.

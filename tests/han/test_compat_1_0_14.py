@@ -38,7 +38,7 @@ async def test_every_1_0_14_entity_is_unchanged(hass, mock_han):
     name, class and unit stays, so history and the Energy dashboard carry over."""
     mock_han()
     old = json.loads((Path(__file__).parent / "data" / "entities_1_0_14.json").read_text())
-    han = MockConfigEntry(domain=OLD_HAN_DOMAIN, data={CONF_HOST: HOST}, entry_id="E1", title="Cozify HAN",
+    han = MockConfigEntry(domain=OLD_HAN_DOMAIN, unique_id=HAN_INFO["uuid"], data={CONF_HOST: HOST}, entry_id="E1", title="Cozify HAN",
                           options={"update_interval": 5}, version=1, minor_version=1)
     han.add_to_hass(hass)
     # the device as 1.0.14 left it: identified by the MAC address, put in a room by the user
@@ -55,7 +55,7 @@ async def test_every_1_0_14_entity_is_unchanged(hass, mock_han):
                                 unit_of_measurement=want["unit"])
 
     data, options = takeover.import_entry(han)
-    entry = MockConfigEntry(domain=DOMAIN, title=han.title, data=data, options=options, entry_id="N1")
+    entry = MockConfigEntry(domain=DOMAIN, unique_id=HAN_INFO["uuid"], title=han.title, data=data, options=options, entry_id="N1")
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
@@ -80,10 +80,9 @@ async def test_every_1_0_14_entity_is_unchanged(hass, mock_han):
     assert len(devices) == 1
     dev = devices[0]
     want = old["devices"][0]
-    # a device of this integration, in the same room; identified by the HAN's uuid, and the MAC address
-    # it had is a connection
+    # The verified UUID preserves the room without registering any MAC connection.
     assert dev.identifiers == {(DOMAIN, HAN_INFO["uuid"])} and dev.area_id == area.id
-    assert {(dr.CONNECTION_NETWORK_MAC, mac) for _, mac in want["identifiers"]} <= dev.connections
+    assert not dev.connections
     assert (rename(dev.name), dev.manufacturer) == (f"Cozify HAN {HAN_INFO['serial']}", want["manufacturer"])
     assert dev.model == "HAN"  # "Cozify HAN" with the manufacturer; 1.0.14 said "HAN Reader"
     assert dr.async_get(hass).async_get(before.id) is None              # the old one is gone, nothing left on it

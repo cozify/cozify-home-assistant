@@ -10,7 +10,7 @@ from custom_components.cozify.han.const import DOMAIN
 from custom_components.cozify.const import KIND, KIND_HAN
 
 from ..common import MockConfigEntry
-from .conftest import HOST
+from .conftest import UUID, HOST
 
 on = pytest.mark.skipif(not report.PROBLEM_REPORT, reason="problem report is turned off in this build")
 
@@ -45,7 +45,7 @@ def test_details_list_the_settings():
 
 async def test_the_meter_part_names_nothing_and_tells_why_the_stream_failed(hass, mock_han):
     mock_han()
-    entry = MockConfigEntry(domain=DOMAIN, data={KIND: KIND_HAN, CONF_HOST: HOST}, options={"prefer_sse": True},
+    entry = MockConfigEntry(domain=DOMAIN, unique_id=UUID, data={KIND: KIND_HAN, CONF_HOST: HOST}, options={"prefer_sse": True},
                             entry_id="parts_entry")
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
@@ -64,7 +64,7 @@ async def test_the_meter_part_names_nothing_and_tells_why_the_stream_failed(hass
 @on
 async def test_only_the_latest_five_report_files_are_kept(hass, mock_han):
     mock_han()
-    entry = MockConfigEntry(domain=DOMAIN, data={KIND: KIND_HAN, CONF_HOST: HOST}, options={"prefer_sse": False},
+    entry = MockConfigEntry(domain=DOMAIN, unique_id=UUID, data={KIND: KIND_HAN, CONF_HOST: HOST}, options={"prefer_sse": False},
                             entry_id="parts_entry")
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)

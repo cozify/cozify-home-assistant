@@ -52,7 +52,7 @@ async def test_an_entry_with_the_old_default_title_is_named_for_the_han(hass, mo
     from ..common import MockConfigEntry
 
     mock_han()
-    entry = MockConfigEntry(domain=DOMAIN, title=title, data={"kind": "han", CONF_HOST: HOST},
+    entry = MockConfigEntry(domain=DOMAIN, unique_id=HAN_INFO["uuid"], title=title, data={"kind": "han", CONF_HOST: HOST},
                             options={"prefer_sse": False})
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)

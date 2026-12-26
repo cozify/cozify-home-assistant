@@ -12,13 +12,13 @@ from custom_components.cozify.han.const import DOMAIN
 from custom_components.cozify.const import KIND, KIND_HAN
 
 from ..common import MockConfigEntry, async_fire_time_changed
-from .conftest import HOST, METER
+from .conftest import UUID, HOST, METER
 
 POWER_L1 = "sensor.cozify_han_power_import_l1"
 
 
 async def _setup(hass):
-    entry = MockConfigEntry(domain=DOMAIN, data={KIND: KIND_HAN, CONF_HOST: HOST}, options={"prefer_sse": False},
+    entry = MockConfigEntry(domain=DOMAIN, unique_id=UUID, data={KIND: KIND_HAN, CONF_HOST: HOST}, options={"prefer_sse": False},
                             entry_id="unavailable_entry")
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
@@ -147,7 +147,7 @@ async def test_a_stream_message_between_misses_starts_a_new_minute(hass, mock_ha
 
 async def test_every_entity_follows_the_han_including_the_data_source(hass, mock_han):
     mock = mock_han()
-    entry = MockConfigEntry(domain=DOMAIN, data={KIND: KIND_HAN, CONF_HOST: HOST}, options={"prefer_sse": True},
+    entry = MockConfigEntry(domain=DOMAIN, unique_id=UUID, data={KIND: KIND_HAN, CONF_HOST: HOST}, options={"prefer_sse": True},
                             entry_id="source_entry")
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)

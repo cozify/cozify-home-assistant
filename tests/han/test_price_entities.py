@@ -12,7 +12,7 @@ from custom_components.cozify.han.report import PROBLEM_REPORT
 from custom_components.cozify.han.const import DOMAIN
 from custom_components.cozify.const import KIND, KIND_HAN
 
-from .conftest import HOST, PRICES
+from .conftest import HAN_INFO, HOST, PRICES
 
 TZ = ZoneInfo("Europe/Helsinki")
 TOTAL = "sensor.cozify_han_total_electricity_price"
@@ -27,7 +27,7 @@ BILL = {"price_margin": 0.5, "transfer_price": 4.0, "electricity_tax": 2.8, "pre
 
 async def _setup(hass, options=None, entry_id="price_entry"):
     await hass.config.async_set_time_zone("Europe/Helsinki")
-    entry = MockConfigEntry(domain=DOMAIN, data={KIND: KIND_HAN, CONF_HOST: HOST}, options=options or {"prefer_sse": False},
+    entry = MockConfigEntry(domain=DOMAIN, unique_id=HAN_INFO["uuid"], data={KIND: KIND_HAN, CONF_HOST: HOST}, options=options or {"prefer_sse": False},
                             entry_id=entry_id)
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)

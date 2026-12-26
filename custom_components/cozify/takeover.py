@@ -110,7 +110,13 @@ def hub_unique_id(old: ConfigEntry, new: ConfigEntry, uid: str) -> str | None:
 
 
 def han_identifier(old: ConfigEntry, new: ConfigEntry, value: str) -> str:
-    return new.entry_id if value == old.entry_id else value
+    # The import was offered only for a UUID entry. Do not copy its former MAC identifier.
+    from .han.identity import reader_uuid
+
+    uuid = reader_uuid(new.unique_id)
+    if uuid is None or uuid != reader_uuid(old.unique_id):
+        raise ValueError("HAN import requires matching UUIDs")
+    return uuid
 
 
 def hub_identifier(old: ConfigEntry, new: ConfigEntry, value: str) -> str:
@@ -133,48 +139,27 @@ def imported(hass: HomeAssistant) -> set[str]:
 
 def candidates(hass: HomeAssistant) -> list[ConfigEntry]:
     """Old Cozify HAN and Cozify HUB entries that can be imported (not ignored, not imported yet)."""
+    from .han.identity import reader_uuid
+
     done = imported(hass)
     return [e for domain in OLD_DOMAINS for e in hass.config_entries.async_entries(domain)
-            if e.source != SOURCE_IGNORE and e.entry_id not in done]
+            if e.source != SOURCE_IGNORE and e.entry_id not in done
+            and (domain != OLD_HAN_DOMAIN or reader_uuid(e.unique_id))]
 
 
-def old_han_entry(hass: HomeAssistant, info: dict, host: str) -> ConfigEntry | None:
-    """The Cozify HAN entry (the old integration) of the HAN that answered at this address, not moved yet: by
-    its uuid, by what earlier releases used as its unique id (serial number, MAC), or, for an entry without a
-    unique id, by its address or its device's MAC."""
-    from .han.identity import legacy_unique_ids, uuid_from_info
+def old_han_entry(hass: HomeAssistant, info: dict) -> ConfigEntry | None:
+    """Only the same UUID can identify a previous HAN installation."""
+    from .han.identity import uuid_from_info
 
-    ids = legacy_unique_ids(info)
-    if uuid := uuid_from_info(info):
-        ids.add(uuid)
-    mac = dr.format_mac(str(info["mac"])) if info.get("mac") else None
-    for old in candidates(hass):
-        if old.domain != OLD_HAN_DOMAIN:
-            continue
-        if old.unique_id in ids:
-            return old
-        if old.unique_id is None:
-            # the MAC its device is known by decides; the address only when there is no MAC to compare
-            # (an address can have been given to another HAN since)
-            known = _device_macs(hass, old)
-            if (mac in known) if (mac and known) else old.data.get("host") == host:
-                return old
-    return None
+    uuid = uuid_from_info(info)
+    return next((old for old in candidates(hass) if uuid and old.domain == OLD_HAN_DOMAIN
+                 and old.unique_id == uuid), None)
 
 
 def old_hub_entry(hass: HomeAssistant, hub_id: str) -> ConfigEntry | None:
     """The Cozify HUB entry (the old integration) of this hub, not moved yet."""
     return next((old for old in candidates(hass) if old.domain == OLD_HUB_DOMAIN
                  and hub_id in (old.unique_id, old.data.get("hub_id"))), None)
-
-
-def _device_macs(hass: HomeAssistant, old: ConfigEntry) -> set[str]:
-    """The MAC addresses an old entry's devices are known by (as a connection, or as an identifier)."""
-    macs: set[str] = set()
-    for device in dr.async_entries_for_config_entry(dr.async_get(hass), old.entry_id):
-        macs |= {dr.format_mac(v) for kind, v in device.connections if kind == dr.CONNECTION_NETWORK_MAC}
-        macs |= {dr.format_mac(str(v)) for _domain, v in device.identifiers if str(v).count(":") == 5}
-    return macs
 
 
 def still_running(old: ConfigEntry) -> bool:
@@ -288,6 +273,8 @@ def finish_device(hass: HomeAssistant, device: dr.DeviceEntry, new_id: str) -> N
     if device is None:
         return
     connections = set(device.connections)
+    if any(domain == OLD_HAN_DOMAIN for domain, _ in device.identifiers):
+        connections = {item for item in connections if item[0] != dr.CONNECTION_NETWORK_MAC}
     for entry_id in device_entry_ids(device):
         old = hass.config_entries.async_get_entry(entry_id)
         if old is None or old.domain in OLD_DOMAINS:

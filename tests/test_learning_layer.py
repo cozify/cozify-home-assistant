@@ -34,7 +34,7 @@ async def _second_han(hass, aioclient_mock, options=None):
                        ("prices", PRICES)):
         aioclient_mock.get(f"http://{HOST_2}/{path}", json=body)
     aioclient_mock.get(f"http://{HOST_2}/sse", status=404)
-    entry = MockConfigEntry(domain=DOMAIN, data={"kind": "han", "host": HOST_2}, entry_id="han_entry_2",
+    entry = MockConfigEntry(domain=DOMAIN, unique_id=HAN_INFO_2["uuid"], data={"kind": "han", "host": HOST_2}, entry_id="han_entry_2",
                             options={"prefer_sse": False, **(options or {})})
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
@@ -224,10 +224,10 @@ async def test_the_learning_stands_in_for_a_config_entry(hass, tmp_path):
     from homeassistant.helpers.device_registry import DeviceInfo
 
     hass.config.config_dir = str(tmp_path)
-    host = MockConfigEntry(domain=DOMAIN, data={"kind": "han", "host": HOST}, entry_id="host")
+    host = MockConfigEntry(domain=DOMAIN, unique_id=HAN_INFO["uuid"], data={"kind": "han", "host": HOST}, entry_id="host")
     host.add_to_hass(hass)
-    learning = layer.han_learning(host)                     # not set up: identified by the entry id
-    assert layer.identifiers_of(learning.device_info) == ((DOMAIN, "host"),)
+    learning = layer.han_learning(host)                     # not set up: still identified by its UUID
+    assert layer.identifiers_of(learning.device_info) == ((DOMAIN, HAN_INFO["uuid"]),)
     assert layer.identifiers_of({"identifiers": {("x", "y")}}) == (("x", "y"),) and layer.identifiers_of(None) == ()
     assert learning.domain == DOMAIN and learning.disabled_by is None and learning.enabled
     unloads = []
@@ -307,7 +307,7 @@ async def test_a_release_candidate_s_han_learning_comes_to_the_han(hass, mock_ha
 
     hass.config.config_dir = str(tmp_path)
     mock_han()
-    han = MockConfigEntry(domain=DOMAIN, data={"kind": "han", CONF_HOST: HOST}, entry_id="han_entry",
+    han = MockConfigEntry(domain=DOMAIN, unique_id=HAN_INFO["uuid"], data={"kind": "han", CONF_HOST: HOST}, entry_id="han_entry",
                           options={"prefer_sse": False})
     han.add_to_hass(hass)
     # the HAN's device, as the release candidate left it
@@ -444,7 +444,7 @@ async def test_a_group_meter_s_rooms_are_kept_before_it_starts(hass):
     from custom_components.cozify.energy.houses import claimed_by_others, excluded_areas
 
     sauna = ar.async_get(hass).async_create("Sauna").id
-    han = MockConfigEntry(domain=DOMAIN, data={"kind": "han", "host": HOST}, entry_id="han")
+    han = MockConfigEntry(domain=DOMAIN, unique_id=HAN_INFO["uuid"], data={"kind": "han", "host": HOST}, entry_id="han")
     hub = MockConfigEntry(domain=DOMAIN, data=entry_data(), options={"meters": {"dev-3em": {
         "appliance_areas": [sauna]}}}, entry_id="hub")
     for entry in (han, hub):
@@ -477,7 +477,7 @@ async def test_a_learning_that_was_off_stays_off_also_when_nothing_moves(hass, t
     from custom_components.cozify.energy import takeover
 
     hass.config.config_dir = str(tmp_path)
-    han = MockConfigEntry(domain=DOMAIN, data={"kind": "han", CONF_HOST: HOST}, entry_id="han_entry",
+    han = MockConfigEntry(domain=DOMAIN, unique_id=HAN_INFO["uuid"], data={"kind": "han", CONF_HOST: HOST}, entry_id="han_entry",
                           options={"prefer_sse": False})
     han.add_to_hass(hass)
     old = MockConfigEntry(domain=DOMAIN, entry_id=RC_ID, data={"kind": "energy", "source": "han",
@@ -502,7 +502,7 @@ async def test_two_moves_of_the_same_learning_at_once_do_it_once(hass, tmp_path)
     from custom_components.cozify.energy import takeover
 
     hass.config.config_dir = str(tmp_path)
-    han = MockConfigEntry(domain=DOMAIN, data={"kind": "han", CONF_HOST: HOST}, entry_id="han_entry")
+    han = MockConfigEntry(domain=DOMAIN, unique_id=HAN_INFO["uuid"], data={"kind": "han", CONF_HOST: HOST}, entry_id="han_entry")
     han.add_to_hass(hass)
     old = _rc_entry(hass, tmp_path, {"source": "han", "meter_entry": "han_entry"})
     assert await asyncio.gather(takeover.async_adopt(hass, old), takeover.async_adopt(hass, old)) == [True, True]

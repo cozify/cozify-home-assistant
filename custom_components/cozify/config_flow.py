@@ -1,6 +1,6 @@
 """The integration's one config flow: the first step asks what to add, and each kind has its own steps.
 
-- Cozify HAN (han/config_flow.py): found over mDNS or DHCP, or added by its address.
+- Cozify HAN (han/config_flow.py): found over mDNS or added by its address.
 - Cozify HUB (hub/config_flow.py): found over mDNS or added from the menu; the Cozify account's sign-in, then the
   hub on the local network.
 - Appliance learning of another meter's sensors (energy/config_flow.py); a Cozify HAN and the meters behind a
@@ -64,11 +64,7 @@ class CozifyConfigFlow(HanFlow, HubFlow, EnergyFlow, config_entries.ConfigFlow, 
         return config_entry.data.get(KIND) in (KIND_HAN, KIND_HUB, KIND_ENERGY)
 
     async def async_step_dhcp(self, discovery_info):
-        """Seen on the network: a Cozify HAN has the host name cozify-han-*, everything else Cozify is a HUB."""
-        if (discovery_info.hostname or "").lower().startswith("cozify-han-") or any(
-                e.data.get(KIND) == KIND_HAN and e.data.get("host") == discovery_info.ip
-                for e in self._async_current_entries(include_ignore=False)):
-            return await HanFlow.async_step_dhcp(self, discovery_info)
+        """HAN discovery requires a UUID from mDNS. DHCP is for hubs only."""
         return await self.async_step_hub_dhcp(discovery_info)
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None):
@@ -89,7 +85,7 @@ class CozifyConfigFlow(HanFlow, HubFlow, EnergyFlow, config_entries.ConfigFlow, 
         the hub is identified by its own ``GET /hub`` in every case."""
         model = str(_txt(discovery_info, "model") or "").lower()
         if model.startswith("han"):
-            return await self._async_han_zeroconf(discovery_info)
+            return await self._async_han_zeroconf(discovery_info, _txt(discovery_info, "uuid"))
         return await self._async_hub_zeroconf(discovery_info)
 
     async def async_step_move(self, user_input: dict[str, Any] | None = None):

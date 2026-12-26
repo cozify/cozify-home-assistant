@@ -16,7 +16,7 @@ pytestmark = pytest.mark.usefixtures("han_offline")
 SERIAL = "SN-A01-0000"  # placeholder
 HAN_UUID = "00000000-0000-0000-0000-0000000000aa"
 
-HAN_READER = {"name": f"Cozify HAN ({SERIAL})", "type": "HAN_READER", "manufacturer": "Cozify",
+HAN_READER = {"uuid": HAN_UUID, "name": f"Cozify HAN ({SERIAL})", "type": "HAN_READER", "manufacturer": "Cozify",
               "model": f"HAN {SERIAL}",
               "capabilities": {"values": ["MEASURE_POWER", "PHASE_P", "RSSI"]},
               "state": {"type": "STATE_POWER_METER", "activePower": 1500, "totalPower": 12345.6,
@@ -177,3 +177,12 @@ async def test_a_reader_without_a_serial_links_by_uuid(hass, hub_api):
     ids = _ids(hass, entry)
     assert {k for k in ids if k.startswith("hub_dev-han_")} == {"hub_dev-han_rssi"}
     assert ids["hub_dev-han_rssi"].device_id == han_device.id
+
+
+def test_same_serial_and_device_id_without_uuid_do_not_link(hass):
+    from custom_components.cozify.hub.han_link import find_han_device, has_han_entry
+
+    _han_entry(hass)
+    device = {**HAN_READER, "uuid": None, "id": HAN_UUID}
+    assert not has_han_entry(hass, device)
+    assert find_han_device(hass, device) is None

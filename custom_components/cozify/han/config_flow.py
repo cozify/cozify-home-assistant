@@ -1,4 +1,4 @@
-"""Adding a Cozify HAN: found automatically (mDNS / DHCP), or added by IP address; and its options.
+"""Adding a Cozify HAN: found automatically (mDNS), or added by IP address; and its options.
 
 The steps are part of the integration's one config flow (../config_flow.py), which mixes HanFlow in.
 """
@@ -14,14 +14,14 @@ import aiohttp
 import voluptuous as vol
 from homeassistant import config_entries
 from homeassistant.const import CONF_HOST
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.core import HomeAssistant
 from homeassistant.helpers import selector
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .pricing import DEFAULTS as PRICE_DEFAULTS, parse_day_month
 from .const import DEFAULT_INTERVAL, DEFAULT_PREFER_SSE, ENTITY_NAMES, KIND, KIND_HAN, NAMES_ENGLISH, NAMES_LANGUAGE
 from .. import takeover
-from .identity import async_find_legacy_entry, unique_id_from_info
+from .identity import is_reader_address, reader_uuid, uuid_from_info
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -56,10 +56,12 @@ class CannotConnect(Exception):
 
 async def async_fetch_han_info(hass: HomeAssistant, host: str) -> dict[str, Any]:
     """Read /han, which also proves that the address is a Cozify HAN."""
+    if not is_reader_address(host):
+        raise CannotConnect("Expected an IP address")
     session = async_get_clientsession(hass)
     try:
         async with asyncio.timeout(5):
-            resp = await session.get(f"http://{host}/han", ssl=False)
+            resp = await session.get(f"http://{host}/han", ssl=False, allow_redirects=False)
             if resp.status != 200:
                 raise CannotConnect(f"HTTP {resp.status}")
             info = await resp.json(content_type=None)
@@ -83,7 +85,6 @@ class HanFlow:
     """The config flow steps of a Cozify HAN (mixed into the integration's config flow)."""
 
     _host: str | None = None
-    _name: str | None = None
     _title: str = "Cozify HAN"
 
     async def async_step_han(self, user_input=None):
@@ -96,14 +97,12 @@ class HanFlow:
             except CannotConnect:
                 errors["base"] = "han_cannot_connect"
             else:
-                if not (uid := unique_id_from_info(info)):
+                if not (uid := uuid_from_info(info)):
                     errors["base"] = "no_identity"      # as in discovery: never an entry without an identity
                 else:
                     await self.async_set_unique_id(uid)
                     self._abort_if_unique_id_configured(updates={CONF_HOST: host})
-                    if self._async_update_legacy_entry(info, host):
-                        return self.async_abort(reason="already_configured")
-                    if (old := takeover.old_han_entry(self.hass, info, host)) is not None:
+                    if (old := takeover.old_han_entry(self.hass, info)) is not None:
                         return await self._async_offer_move(old, {CONF_HOST: host})
                     name = (user_input.get("name") or "").strip()
                     return self._create_han(name or han_title(info), host)
@@ -118,63 +117,32 @@ class HanFlow:
         return self.async_create_entry(title=title, data={KIND: KIND_HAN, CONF_HOST: host},
                                          options={ENTITY_NAMES: NAMES_ENGLISH})
 
-    async def _async_han_zeroconf(self, discovery_info):
-        """Found over mDNS (the HAN announces itself as Cozify-HAN-*, vendor=Cozify, model=HAN).
-
-        The integration's config flow (../config_flow.py) sends a HAN's announcement here."""
-        name = discovery_info.name.split(".")[0] or discovery_info.hostname.split(".")[0]
-        return await self._async_discovered(discovery_info.host, name)
-
-    async def async_step_dhcp(self, discovery_info):
-        """Seen on the network by its DHCP host name (cozify-han-*)."""
-        return await self._async_discovered(discovery_info.ip, discovery_info.hostname)
-
-    async def _async_discovered(self, host: str, name: str):
+    async def _async_han_zeroconf(self, discovery_info, txt_uuid):
+        """Check the advertised IP directly before changing any entry."""
+        expected = reader_uuid(txt_uuid)
+        if expected is None:
+            return self.async_abort(reason="no_identity")
+        address = discovery_info.ip_address
+        host = f"[{address}]" if address.version == 6 else str(address)
+        if discovery_info.port and discovery_info.port != 80:
+            host = f"{host}:{discovery_info.port}"
         try:
             info = await async_fetch_han_info(self.hass, host)
         except CannotConnect:
             return self.async_abort(reason="han_cannot_connect")
-        # The identity is the uuid in the HAN's own answer, never the mDNS or DHCP name
-        if not (uid := unique_id_from_info(info)):
+        if not (uid := uuid_from_info(info)):
             return self.async_abort(reason="no_identity")
+        if uid != expected:
+            return self.async_abort(reason="another_han")
         await self.async_set_unique_id(uid)
         # Already added: follow a changed IP address instead of asking again.
         self._abort_if_unique_id_configured(updates={CONF_HOST: host})
-        if self._async_update_legacy_entry(info, host):
-            return self.async_abort(reason="already_configured")
-        if (old := takeover.old_han_entry(self.hass, info, host)) is not None:
+        if (old := takeover.old_han_entry(self.hass, info)) is not None:
             return await self._async_offer_move(old, {CONF_HOST: host})
         self._host = host
         self._title = han_title(info)
-        self._name = info.get("hostname") or name
-        self.context["title_placeholders"] = {"name": self._name}
+        self.context["title_placeholders"] = {"name": self._title}
         return await self.async_step_discovery_confirm()
-
-    @callback
-    def _async_update_legacy_entry(self, info: dict[str, Any], host: str) -> bool:
-        """An entry an earlier version made for this HAN (unique id = serial or MAC, or none before 1.4.0):
-        give it the uuid and the current address instead of adding the HAN again. The device moves to the
-        uuid when the entry is next set up."""
-        # as _abort_if_unique_id_configured: an ignored HAN stays ignored when discovered, not when added by hand
-        entry = async_find_legacy_entry(self.hass, info, host,
-                                        include_ignore=self.source != config_entries.SOURCE_USER)
-        if entry is None:
-            return False
-        updates: dict[str, Any] = {}
-        uid = unique_id_from_info(info)
-        # an entry in use gets the uuid with its device, at its next setup, so a refused move changes nothing;
-        # an ignored one is never set up, so it takes the uuid now
-        if uid and entry.unique_id != uid and entry.source == config_entries.SOURCE_IGNORE:
-            updates["unique_id"] = uid
-        if entry.source != config_entries.SOURCE_IGNORE and entry.data.get(CONF_HOST) != host:
-            updates["data"] = {**entry.data, CONF_HOST: host}
-        if updates:
-            self.hass.config_entries.async_update_entry(entry, **updates)
-        state = config_entries.ConfigEntryState
-        if ("data" in updates and entry.state in (state.LOADED, state.SETUP_RETRY)) or (
-                self.source != config_entries.SOURCE_USER and entry.state is state.SETUP_RETRY):
-            self.hass.config_entries.async_schedule_reload(entry.entry_id)      # found, so it answers now
-        return True
 
     async def async_step_discovery_confirm(self, user_input=None):
         """Ask once before adding a discovered HAN."""
@@ -183,7 +151,7 @@ class HanFlow:
             return self._create_han(name or self._title, self._host)
         return self.async_show_form(
             step_id="discovery_confirm", data_schema=vol.Schema({vol.Optional("name"): str}),
-            description_placeholders={"name": self._name, "host": self._host},
+            description_placeholders={"name": self._title, "host": self._host},
         )
 
 
@@ -200,9 +168,9 @@ class HanFlow:
             except CannotConnect:
                 errors["base"] = "han_cannot_connect"
             else:
-                if not unique_id_from_info(info):
+                if not uuid_from_info(info):
                     errors["base"] = "no_identity"
-                elif is_another_han(self.hass, entry, info):
+                elif is_another_han(entry, info):
                     errors["base"] = "another_han"
                 else:
                     return self.async_update_reload_and_abort(entry, data_updates={CONF_HOST: host})

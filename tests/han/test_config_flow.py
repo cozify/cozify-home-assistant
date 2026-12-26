@@ -1,10 +1,9 @@
-"""Adding the HAN: by IP address or found automatically over mDNS / DHCP (1.4.0)."""
+"""Adding the HAN: by IP address or found automatically over mDNS (1.4.0)."""
 from ipaddress import ip_address
 
 from homeassistant import config_entries
 from homeassistant.const import CONF_HOST
 from homeassistant.data_entry_flow import FlowResultType
-from homeassistant.helpers.service_info.dhcp import DhcpServiceInfo
 from homeassistant.helpers.service_info.zeroconf import ZeroconfServiceInfo
 from ..common import MockConfigEntry
 
@@ -18,7 +17,7 @@ def _zeroconf(host=HOST, name="Cozify-HAN-A01-0000"):
     return ZeroconfServiceInfo(
         ip_address=ip_address(host), ip_addresses=[ip_address(host)], port=80,
         hostname=f"{name}.local.", type="_cozify._tcp.local.",
-        name=f"{name}._cozify._tcp.local.", properties={"vendor": "Cozify", "model": "HAN"})
+        name=f"{name}._cozify._tcp.local.", properties={"vendor": "Cozify", "model": "HAN", "uuid": HAN_INFO["uuid"]})
 
 
 def test_mdns_matchers():
@@ -60,7 +59,7 @@ async def test_zeroconf_discovery_asks_then_adds(hass, mock_han):
         DOMAIN, context={"source": config_entries.SOURCE_ZEROCONF}, data=_zeroconf())
     assert result["type"] is FlowResultType.FORM
     assert result["step_id"] == "discovery_confirm"
-    assert result["description_placeholders"] == {"name": "Cozify-HAN-A01-0000", "host": HOST}
+    assert result["description_placeholders"] == {"name": "Cozify HAN SN-TEST", "host": HOST}
     result = await hass.config_entries.flow.async_configure(result["flow_id"], {"name": " Talo "})
     assert result["type"] is FlowResultType.CREATE_ENTRY and result["title"] == "Talo"
     assert result["options"] == {"entity_names": "english"} and result["data"] == {KIND: KIND_HAN, CONF_HOST: HOST}
@@ -68,7 +67,7 @@ async def test_zeroconf_discovery_asks_then_adds(hass, mock_han):
 
 async def test_discovery_follows_changed_ip(hass, mock_han):
     mock_han()
-    entry = MockConfigEntry(domain=DOMAIN, data={KIND: KIND_HAN, CONF_HOST: "192.0.2.5"}, unique_id=HAN_INFO["serial"])
+    entry = MockConfigEntry(domain=DOMAIN, data={KIND: KIND_HAN, CONF_HOST: "192.0.2.5"}, unique_id=HAN_INFO["uuid"])
     entry.add_to_hass(hass)
     result = await hass.config_entries.flow.async_init(
         DOMAIN, context={"source": config_entries.SOURCE_ZEROCONF}, data=_zeroconf())
@@ -77,41 +76,12 @@ async def test_discovery_follows_changed_ip(hass, mock_han):
     assert entry.data[CONF_HOST] == HOST
 
 
-async def test_dhcp_discovery(hass, mock_han):
-    mock_han()
-    result = await hass.config_entries.flow.async_init(
-        DOMAIN, context={"source": config_entries.SOURCE_DHCP},
-        data=DhcpServiceInfo(ip=HOST, hostname="cozify-han-a01-0000", macaddress="aabbccddeeff"))
-    assert result["step_id"] == "discovery_confirm"
-    flow = hass.config_entries.flow.async_get(result["flow_id"])
-    assert flow["context"]["unique_id"] == HAN_INFO["uuid"]       # from /han, not the DHCP name or MAC
-
-
-async def test_entry_from_before_discovery_is_recognised(hass, mock_han):
-    """An entry made before 1.4.0 has no unique id; discovery must not offer it again."""
-    mock_han()
-    entry = MockConfigEntry(domain=DOMAIN, data={KIND: KIND_HAN, CONF_HOST: HOST})
-    entry.add_to_hass(hass)
-    result = await hass.config_entries.flow.async_init(
-        DOMAIN, context={"source": config_entries.SOURCE_ZEROCONF}, data=_zeroconf())
-    assert result["type"] is FlowResultType.ABORT      # the uuid comes at the entry's setup, with its device
-
-
-async def test_setup_gives_old_entry_a_unique_id(hass, mock_han):
-    mock_han()
-    entry = MockConfigEntry(domain=DOMAIN, data={KIND: KIND_HAN, CONF_HOST: HOST})
-    entry.add_to_hass(hass)
-    assert await hass.config_entries.async_setup(entry.entry_id)
-    await hass.async_block_till_done()
-    assert entry.unique_id == HAN_INFO["uuid"]
-
-
 async def test_only_option_changes_reload(hass, mock_han):
     """Setting the unique id must not reload the integration; changing options must."""
     from unittest.mock import patch
 
     mock_han()
-    entry = MockConfigEntry(domain=DOMAIN, data={KIND: KIND_HAN, CONF_HOST: HOST})
+    entry = MockConfigEntry(domain=DOMAIN, data={KIND: KIND_HAN, CONF_HOST: HOST}, unique_id=HAN_INFO["uuid"])
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
@@ -130,7 +100,7 @@ async def test_serial_comes_from_status_when_startup_read_fails(hass, aioclient_
 
     mock_han()
     # asyncio.sleep is patched below; keep the stream (and its retry sleeps) out of this test
-    entry = MockConfigEntry(domain=DOMAIN, data={KIND: KIND_HAN, CONF_HOST: HOST}, options={"prefer_sse": False})
+    entry = MockConfigEntry(domain=DOMAIN, data={KIND: KIND_HAN, CONF_HOST: HOST}, options={"prefer_sse": False}, unique_id=HAN_INFO["uuid"])
     entry.add_to_hass(hass)
     real_get = None
     calls = {"n": 0}

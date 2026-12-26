@@ -259,14 +259,13 @@ def hub_readers(hass: HomeAssistant) -> dict:
 def _reader_keys(hass: HomeAssistant, han_entry, before: dict) -> list[tuple]:
     """(hub entry, reader device id) of every hub's reader that is this HAN."""
     from ..common import entries
-    from ..hub.han_link import HAN_READER, han_serial
+    from ..han.identity import reader_uuid
+    from ..hub.han_link import HAN_READER
     from .const import KIND_HUB
 
-    han = getattr(han_entry, "runtime_data", None)
-    info = getattr(han, "device_info", None) or {}
-    uuid = str(han_entry.unique_id or info.get("uuid") or "").lower()
-    serial = str(info.get("serial") or "").upper()
-    dev_reg = dr.async_get(hass)
+    uuid = reader_uuid(han_entry.unique_id)
+    if uuid is None:
+        return []
     found: dict[tuple, None] = {}
     for hub in entries(hass, KIND_HUB):
         devices = _hub_devices(hub)
@@ -275,16 +274,8 @@ def _reader_keys(hass: HomeAssistant, han_entry, before: dict) -> list[tuple]:
         for device_id, device in devices.items():
             if device.get("type") != HAN_READER:
                 continue
-            uuids = {str(device["uuid"]).lower()} if device.get("uuid") else (
-                {str(device["id"]).lower()} if device.get("id") else set())
-            if (uuid and uuid in uuids) or (not device.get("uuid") and serial and han_serial(device) == serial):
+            if reader_uuid(device.get("uuid")) == uuid:
                 found[(hub, device_id)] = None
-        # a hub not set up now: its devices in the registry, by the serial number in their model or name
-        for device in dr.async_entries_for_config_entry(dev_reg, hub.entry_id):
-            for domain, ident in device.identifiers:
-                if domain == DOMAIN and str(ident).startswith("hub_") and serial and \
-                        han_serial({"model": device.model, "name": device.name}) == serial:
-                    found[(hub, str(ident)[len("hub_"):])] = None
     return list(found)
 
 

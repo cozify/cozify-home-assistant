@@ -167,11 +167,12 @@ async def test_the_hub_version_picks_the_cloud(hass, found):
 async def test_a_han_announcement_goes_to_the_han(hass, found):
     """The HAN's announcement matches two of the manifest's entries: the HAN's steps, and one flow only."""
     with patch("custom_components.cozify.han.config_flow.async_fetch_han_info",
-               AsyncMock(return_value={"uuid": "han-uuid", "hostname": "Cozify-HAN-A01-0000"})):
+               AsyncMock(return_value={"uuid": "00000000-0000-0000-0000-0000000000a1"})):
         data = ZeroconfServiceInfo(
             ip_address=ip_address(HUB_IP), ip_addresses=[ip_address(HUB_IP)], port=80,
             hostname="Cozify-HAN-A01-0000.local.", type="_cozify._tcp.local.",
-            name="Cozify-HAN-A01-0000._cozify._tcp.local.", properties={"vendor": "Cozify", "model": "HAN"})
+            name="Cozify-HAN-A01-0000._cozify._tcp.local.", properties={"vendor": "Cozify", "model": "HAN",
+                        "uuid": "00000000-0000-0000-0000-0000000000a1"})
         results = await asyncio.gather(*(hass.config_entries.flow.async_init(
             DOMAIN, context={"source": config_entries.SOURCE_ZEROCONF}, data=data) for _ in range(2)))
     forms = [r for r in results if r["type"] is FlowResultType.FORM]
@@ -220,7 +221,7 @@ def found_v1(cloud):
 
 def test_the_manifest_matches_hubs_without_losing_the_han():
     manifest = json.loads((Path(__file__).parents[2] / "custom_components/cozify/manifest.json").read_text())
-    assert {"hostname": "cozify-han-*"} in manifest["dhcp"]
+    assert {"hostname": "cozify-han-*"} not in manifest["dhcp"]
     assert {"hostname": "cozify*", "macaddress": "F8DC7A*"} in manifest["dhcp"]
     assert {"registered_devices": True} in manifest["dhcp"]
     assert "_cozify._tcp.local." in manifest["zeroconf"]
@@ -308,16 +309,13 @@ async def test_dhcp_something_that_is_not_a_cozify_hub_is_ignored(hass, found_v1
     assert (await _dhcp(hass))["reason"] == "not_a_hub"
 
 
-async def test_a_han_is_still_found_by_its_host_name_or_its_address(hass):
-    with patch("custom_components.cozify.han.config_flow.HanFlow.async_step_dhcp",
-               AsyncMock(return_value={"type": FlowResultType.ABORT, "reason": "han"})) as han:
-        # cozify-han-* is a HAN whatever its MAC address
+async def test_dhcp_does_not_identify_a_han_by_name_or_address(hass):
+    with patch("custom_components.cozify.hub.config_flow.HubFlow.async_step_hub_dhcp",
+               AsyncMock(return_value={"type": FlowResultType.ABORT, "reason": "not_hub"})) as hub:
         await _dhcp(hass, _dhcp_info(hostname="cozify-han-a01-0000", mac="f8:dc:7a:00:00:01"))
-        assert han.await_count == 1
-        # a HAN that reported under another host name, found at its address
         MockConfigEntry(domain=DOMAIN, data={KIND: KIND_HAN, "host": DHCP_IP}).add_to_hass(hass)
         await _dhcp(hass, _dhcp_info(hostname="meter"))
-        assert han.await_count == 2
+        assert hub.await_count == 2
 
 
 async def test_dhcp_and_mdns_make_one_discovery_per_hub(hass, found_v1):

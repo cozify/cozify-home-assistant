@@ -217,6 +217,7 @@
     "abort": {
       "already_configured": "This is already set up. A changed address has been updated.",
       "reconfigure_successful": "The meter was changed.",
+      "another_han": "A different Cozify HAN answers at this address.",
       "no_identity": "The device answered, but did not tell which Cozify HAN it is.",
       "reauth_successful": "Signed in again.",
       "hub_not_on_account": "This HUB is not on the Cozify account you signed in with.",

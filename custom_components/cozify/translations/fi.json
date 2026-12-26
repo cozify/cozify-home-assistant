@@ -217,6 +217,7 @@
     "abort": {
       "already_configured": "Tämä on jo määritetty. Muuttunut osoite päivitettiin.",
       "reconfigure_successful": "Mittari vaihdettiin.",
+      "another_han": "Tässä osoitteessa vastaa toinen Cozify HAN.",
       "no_identity": "Laite vastasi, mutta ei kertonut, mikä Cozify HAN se on.",
       "reauth_successful": "Kirjautuminen onnistui.",
       "hub_not_on_account": "Tämä HUB ei ole Cozify-tilillä, jolla kirjauduit.",

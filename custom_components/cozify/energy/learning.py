@@ -179,13 +179,11 @@ def async_save_quietly(hass: HomeAssistant, learning, changes: dict) -> None:
 
 def han_learning(entry: ConfigEntry) -> Learning:
     """A Cozify HAN entry's learning, on the HAN's device (identified as the HAN's entities identify it)."""
-    from ..han.coordinator import HanData
+    from ..han.identity import reader_uuid
 
-    han = getattr(entry, "runtime_data", None)
-    identifiers = set(han.device_identifiers) if isinstance(han, HanData) and han.device_identifiers else set()
-    if not identifiers:
-        info = getattr(han, "device_info", None) or {}
-        identifiers = {(DOMAIN, info.get("mac", entry.entry_id))}
+    # Options are available even while the coordinator is unloaded.
+    uuid = reader_uuid(entry.unique_id)
+    identifiers = {(DOMAIN, uuid)} if uuid else set()
     data = {SOURCE: SOURCE_HAN, METER_ENTRY: entry.entry_id}
     if entry.options.get(PRICE):
         data[PRICE] = entry.options[PRICE]      # a price sensor picked for the learning goes before the HAN's

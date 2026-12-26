@@ -118,7 +118,8 @@ async def test_the_han_waits_while_the_old_one_still_learns(hass, mock_han, tmp_
 async def test_an_entity_made_here_already_is_not_moved_over_it(hass, tmp_path):
     old, _db = _han_1_1(hass, tmp_path)
     reg = er.async_get(hass)
-    han = MockConfigEntry(domain=DOMAIN, data={"kind": "han", "host": HOST, "moved_from": OLD_ID}, entry_id="han")
+    han = MockConfigEntry(domain=DOMAIN, unique_id=old.unique_id, entry_id="han",
+                          data={"kind": "han", "host": HOST, "moved_from": OLD_ID})
     han.add_to_hass(hass)
     made = reg.async_get_or_create("sensor", DOMAIN, "han_nilm_status", config_entry=han)
     await takeover.async_take_over(hass, han)
@@ -155,7 +156,8 @@ async def test_what_is_not_the_han_s_own_or_moved_already_is_left_alone(hass, tm
     """An interrupted move runs again: an entity made here already, another integration's entity and a device
     the old integration does not identify stay where they are."""
     old, _db = _han_1_1(hass, tmp_path)
-    han = MockConfigEntry(domain=DOMAIN, data={"kind": "han", "host": HOST, "moved_from": OLD_ID}, entry_id="han")
+    han = MockConfigEntry(domain=DOMAIN, unique_id=old.unique_id, entry_id="han",
+                          data={"kind": "han", "host": HOST, "moved_from": OLD_ID})
     han.add_to_hass(hass)
     reg, dev_reg = er.async_get(hass), dr.async_get(hass)
     foreign_device = dev_reg.async_get_or_create(config_entry_id=OLD_ID, identifiers={("other", "x")})

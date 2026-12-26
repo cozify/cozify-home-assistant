@@ -17,9 +17,6 @@
   "dependencies": [],
   "dhcp": [
     {
-      "hostname": "cozify-han-*"
-    },
-    {
       "hostname": "cozify*",
       "macaddress": "F8DC7A*"
     },
