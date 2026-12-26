@@ -1,6 +1,6 @@
 # Problem reports from the Cozify Home Assistant integrations: the shared standard (version 3)
 
-Cozify HAN, Cozify HUB and appliance learning (Cozify Energy) let a user report a problem the same way, so that support finds the reports the same way in Freshdesk and one tool decodes them all. This file is the standard. They are kinds of entry of one integration, `cozify`, and each kind that offers a report follows it: a Cozify HAN in `custom_components/cozify/han/report.py`, a Cozify HUB in `custom_components/cozify/hub/report.py`, appliance learning in `custom_components/cozify/energy/report.py`, with the common parts in `custom_components/cozify/problem_report.py` and `tools/decode_report.py`. A Cozify HUB uses `product` `hub` and the subject `Cozify HUB`; it sends its own hub ID on purpose (see *The device identifier*).
+Cozify HAN, Cozify HUB and appliance learning (Cozify Energy) let a user report a problem the same way, so that support finds the reports the same way in Freshdesk and one tool decodes them all. This file is the standard. They are kinds of entry of one integration, `cozify`, and each kind that offers a report follows it: a Cozify HAN in `custom_components/cozify/han/report.py`, a Cozify HUB in `custom_components/cozify/hub/report.py`, appliance learning in `custom_components/cozify/energy/report.py`, with the common parts in `custom_components/cozify/problem_report.py` and `tools/decode_report.py`. A Cozify HUB uses `product` `hub` and the subject `Cozify HUB`. The integration omits the hub ID (see *The device identifier*).
 
 Changes in version 3 (2026-12-07): the mail and the file are plain text from top to bottom. The packed block of versions 1 and 2 is gone; the JSON is only in the file, readable. Changes in version 2: a summary in the mail, the function is on in every build, rooms and other devices are never named, and address keys are matched whatever their case.
 
@@ -83,7 +83,7 @@ The labels are in English whatever the user's language, so support reads every r
 
 ## The device identifier
 
-No report carries an identifier of the device. A Cozify HUB's ID contains the hub's MAC address, so it is left out like every other address; when support needs to find the hub, they ask the user for it.
+The integration omits device identifiers from the data it collects. A Cozify HUB's ID contains the hub's MAC address. Support can ask the user for the ID if needed. The user's own description appears unchanged in the message.
 
 ## Never in the report
 
