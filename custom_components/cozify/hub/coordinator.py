@@ -229,9 +229,10 @@ class CozifyHubCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if isinstance(timestamp, int) and not isinstance(timestamp, bool):
             self._timestamp = timestamp
         for item in delta["polls"]:
-            mapping = DELTA_COLLECTIONS.get(item.get("type")) if isinstance(item, dict) else None
+            kind = item.get("type") if isinstance(item, dict) else None
+            mapping = DELTA_COLLECTIONS.get(kind) if isinstance(kind, str) else None
             if mapping is None:
-                _LOGGER.debug("Ignoring a kind of change this release does not use: %s", item)
+                _LOGGER.debug("Ignoring an unsupported hub change")
                 continue
             key, attribute = mapping
             store: dict[str, Any] = getattr(self, attribute)

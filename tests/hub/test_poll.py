@@ -112,17 +112,20 @@ async def test_a_full_delta_replaces_the_kinds_it_holds_and_keeps_the_others(has
     assert coordinator._timestamp == 50
 
 
-def test_garbled_parts_of_a_delta_are_ignored(hass):
+def test_garbled_parts_of_a_delta_are_ignored(hass, caplog):
     from custom_components.cozify.hub.coordinator import CozifyHubCoordinator
 
+    caplog.set_level(logging.DEBUG, logger="custom_components.cozify.hub")
     coordinator = CozifyHubCoordinator.__new__(CozifyHubCoordinator)
     coordinator._timestamp = 5
     for kind in ("devices", "rooms", "scenes", "groups", "alarms", "rules"):
         setattr(coordinator, kind, {})
     coordinator._detect_alerts = coordinator._detect_hub_activity = lambda: None
-    coordinator._apply_delta({"timestamp": True, "polls": [{"type": "SOMETHING_NEW", "x": {}}, "garbage",
+    coordinator._apply_delta({"timestamp": True, "polls": [{"type": "SOMETHING_NEW", "x": "private value"},
+                                                          {"type": []}, "garbage",
                                                           {"type": "ROOM_DELTA"}, {"type": "ROOM_DELTA", "rooms": None}]})
     assert coordinator._timestamp == 5 and coordinator.rooms == {}
+    assert "private value" not in caplog.text
 
 
 @pytest.mark.parametrize("answer", ["not a delta", {"polls": "x"}, {"polls": ["x"]}, {"polls": [{"type": "ROOM_DELTA", "rooms": []}]}])
