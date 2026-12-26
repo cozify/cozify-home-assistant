@@ -5,7 +5,7 @@ on:
     # edited: retargeting a pull request changes its base, which must be checked again
     types: ["opened", "synchronize", "reopened", "edited"]
   push:
-    branches: ["main"]
+    branches: ["main", "feature/next-*"]
 
 jobs:
   sanity:

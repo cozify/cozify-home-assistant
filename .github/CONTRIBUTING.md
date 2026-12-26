@@ -25,4 +25,4 @@ We welcome code contributions! If you'd like to participate in development, foll
 2. Create a branch for your changes: e.g `git checkout -b feature/feature_description` or `git checkout -b bug/bug_description`.
 3. Develop and test your changes.
 4. Ensure your code complies with style guidelines.
-5. Create a pull request in this repository with a clear description of the changes.
+5. Create a pull request in this repository, against `main` or the `feature/next-N` branch a maintainer names, with a clear description of the changes.

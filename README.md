@@ -160,15 +160,16 @@ Each product's own problems are on its page: [Cozify HAN](docs/HAN.md#troublesho
 ## Development, versions and releases
 
 **Contributing.** This repository is the source. Fork `cozify/cozify-home-assistant`, make your change on
-a branch of your fork and open a pull request against `main`. Keep the pull request to one topic,
+a branch of your fork and open a pull request against `main` (or the `feature/next-N` branch a maintainer names). Keep the pull request to one topic,
 include tests, and leave the version number alone: it is set when a release is made. Code is always
 English; text that users see goes in the translation files (`translations/en.json`, `fi.json`,
 `sv.json` and `strings.json`). Never include anything from your own home (serial numbers, hub ids,
 addresses, Wi-Fi names, names of people, places, devices or appliances, screenshots). Pull requests are
 merged after review and green checks. More in [CONTRIBUTING](.github/CONTRIBUTING.md) and [AGENTS.md](AGENTS.md).
 
-**Development happens on `main`.** Changes land there through pull requests; `main` is what the next
-release is made from.
+**Branches.** Changes land on `main` through pull requests, and `main` is what the next release is made from. A
+coming version that needs testing as a whole is collected first in a `feature/next-N` branch, which then goes to
+`main` as one pull request.
 
 **Versions** follow semantic versioning: `X.Y.Z`, where Z is a fix, Y adds features, and X means users
 must do something when they update. Release candidates are `X.Y.Z-rcN`. Tags have no `v` prefix.
