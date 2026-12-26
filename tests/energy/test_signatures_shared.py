@@ -105,3 +105,19 @@ def test_weak_built_in_fits_do_not_push_a_good_shared_fit_off_the_list():
     with patch.object(sg, "score", lambda s, c, blind=False: fits[s.id]):
         got = lib.match(cyc)
     assert got[0][0].id == "community:x" and len(got) == 3
+
+
+def test_a_cozify_serial_number_is_never_a_brand_or_a_model():
+    from custom_components.cozify.energy.library_core import clean_text
+
+    for text in ("SN-A01-0000", "sn a01 0000", "SNA010000", "HAN SN-A01-0000 hall"):
+        assert clean_text(text) is None, text
+    assert clean_text("WMH 121 WPS") == "WMH 121 WPS" and clean_text("Bosch SN 65") == "Bosch SN 65"
+
+
+def test_every_kind_the_household_can_leave_out_has_a_type():
+    from custom_components.cozify.energy import household
+    from custom_components.cozify.energy.appliance_types import TYPE_KIND, TYPES
+
+    assert {kind for kind in household.KINDS if kind in TYPES} <= set(TYPE_KIND.values())
+    assert TYPE_KIND["water_heater"] == "water_heater" and TYPE_KIND["floor_heating"] == "floor_heating"

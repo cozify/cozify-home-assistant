@@ -16,5 +16,6 @@ KIND_TYPE = {       # the catalogue's kind -> type
     "sauna": "sauna_heater", "ev": "ev_charger", "air_heat_pump": "air_heat_pump", "coffee_machine": "coffee_machine",
     "dishwasher": "dishwasher", "dryer": "tumble_dryer", "fridge": "refrigerator", "freezer": "freezer",
     "hob": "hob", "microwave": "microwave_oven", "oven": "oven", "washer": "washing_machine",
+    "water_heater": "water_heater", "floor_heating": "floor_heating",
 }
 TYPE_KIND = {t: k for k, t in KIND_TYPE.items()}
