@@ -292,10 +292,14 @@ def test_a_device_without_readings_yet_gets_its_entities_when_they_arrive():
     setup_device_platform(entry, add, lambda c, device_id: readings)
     add.assert_not_called()
     readings.append(first)
+    coordinator.devices = {"d1": {"state": {"humidity": 40}}}
     listeners[0]()
     add.assert_called_once_with([first])
     add.reset_mock()
     readings.append(second)
+    listeners[0]()
+    add.assert_not_called()                     # nothing changed in the device: it is not looked at again
+    coordinator.devices = {"d1": {"state": {"humidity": 40, "temperature": 21}}}
     listeners[0]()
     listeners[0]()
     add.assert_called_once_with([second])

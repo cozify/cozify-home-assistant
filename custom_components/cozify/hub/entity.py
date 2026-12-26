@@ -38,12 +38,17 @@ def setup_device_platform(entry: ConfigEntry, async_add_entities: AddEntitiesCal
     the entry was set up gets its entities without a reload). ``build`` returns the entities of one device."""
     coordinator: CozifyHubCoordinator = entry.runtime_data
     added: set[str] = set()
+    seen: dict[str, Any] = {}      # what each device was when its entities were last looked for
 
     @callback
     def add_new() -> None:
         entities: list[Any] = []
         for device_id in coordinator.data["devices"]:
-            # A device can report its measurements in separate updates.
+            # A device can report its measurements in separate updates; the hub's delta replaces what changed.
+            raw = coordinator.devices.get(device_id)
+            if raw is not None and seen.get(device_id) is raw:
+                continue
+            seen[device_id] = raw
             for entity in build(coordinator, device_id):
                 if entity.unique_id not in added:
                     added.add(entity.unique_id)
