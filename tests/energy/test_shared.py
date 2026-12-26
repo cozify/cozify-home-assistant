@@ -71,6 +71,25 @@ async def test_names_that_are_not_a_brand_are_dropped_not_shared(hass, mock_mete
     assert "example.com" not in json.dumps(got["contribution"])
 
 
+@pytest.mark.parametrize("brand,model", [
+    ("SN-A01-0000", "X1"), ("Example", "SN-A01-0000"), ("Example", "Example sn a01 0000"), ("SNA010000", "SN_A01_0000")])
+async def test_a_cozify_serial_number_never_gets_into_the_file(hass, mock_meter, tmp_path, hass_client, brand, model):
+    """Neither the action's answer, its preview nor the file that is served has it, whichever field it was typed in."""
+    from homeassistant.setup import async_setup_component
+    assert await async_setup_component(hass, "http", {})
+    mock_meter()
+    options = {describe.DESCRIBED: [{"name": "Washer", "brand": brand, "model": model, "type": "washing_machine"}]}
+    entry = await _setup(hass, options, tmp_path)
+    _learn(entry.runtime_data.nilm, "Washer", (2000.0, 0.0, 0.0), category="laundry")
+    got = await _export(hass)
+    item = got["contribution"]["signatures"][0]
+    assert item["type"] == "washing_machine" and "brand" not in item and "model" not in item   # numbers only
+    client = await hass_client()
+    served = await (await client.get(got["file_url"])).text()
+    for text in (got["preview"], json.dumps(got["contribution"]), served):
+        assert "A010000" not in "".join(c for c in text.upper() if c.isalnum())
+
+
 async def test_only_what_is_confirmed_and_typed_is_exported(hass, mock_meter, tmp_path):
     mock_meter()
     entry = await _setup(hass, {household.HAVE: ["ev", "dishwasher"], household.HEATING: "district"}, tmp_path)
