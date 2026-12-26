@@ -176,9 +176,9 @@ luxury = true;
   eq(stripRuleWord("Damage prevention"), "Damage prevention", "rule without the word");
   {
     const { shortName } = new Function(`${fn("stripRuleWord")}\n${fn("shortName")}\nreturn { shortName };`)();
-    const hass = { states: { "switch.r": { attributes: { friendly_name: "Cozify Hub Home, Mikael (dev) Rule: Fridge too warm" } } } };
-    eq(shortName(hass, "switch.r", { title: "Cozify Hub Home, Mikael (dev)" }, true), "Fridge too warm", "rule name, hub name stripped");
-    eq(shortName(hass, "switch.r", { title: "Cozify Hub Upstairs, Mikael" }, true), "(dev) Fridge too warm", "rule name after the entry was renamed");
+    const hass = { states: { "switch.r": { attributes: { friendly_name: "Cozify Hub Home, Annex (dev) Rule: Fridge too warm" } } } };
+    eq(shortName(hass, "switch.r", { title: "Cozify Hub Home, Annex (dev)" }, true), "Fridge too warm", "rule name, hub name stripped");
+    eq(shortName(hass, "switch.r", { title: "Cozify Hub Upstairs, Annex" }, true), "(dev) Fridge too warm", "rule name after the entry was renamed");
   }
 }
 // A device or area name is put into a template in the plain Diagnostics view: braces must not reach it.
