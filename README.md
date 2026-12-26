@@ -134,6 +134,8 @@ The Cozify HAN (`cozify_han`) and Cozify HUB (`cozify_hub`) integrations are now
 
 If the old entry is still in use, the move says so and waits; it finishes by itself once the entry is disabled. A HAN that a hub also reads becomes one device, whichever entry moves first.
 
+If you had a **Shared Library** switch in Cozify HAN 1.2, it keeps its entity ID. It starts off after the move. Turn it on to let this meter download appliance signatures. The switch never uploads data about your home.
+
 A Cozify HAN whose integration (1.1) learned appliances: the moved HAN learns by itself, and the learned appliances, their settings, database and entities (for example `binary_sensor.cozify_han_sauna`) come along to the HAN, with the same entity ids. Learning is on after the move, also where it was off before; its switch turns it off.
 
 What changes, and needs a look in your automations and dashboards:
