@@ -272,3 +272,47 @@ async def test_actions_that_change_the_hub_are_refused_for_a_user_who_is_not_an_
     with pytest.raises(Unauthorized):
         await hass.services.async_call(DOMAIN, service, data, blocking=True,
                                        context=Context(user_id=hass_read_only_user.id))
+
+
+def _scene_as(hass, user_id):
+    from homeassistant.core import Context
+    return hass.services.async_call(DOMAIN, "run_scene", {"scene": "Evening"}, blocking=True,
+                                    context=Context(user_id=user_id))
+
+
+async def test_a_user_who_may_not_control_the_scene_cannot_run_it(hass, hub, hub_http, hass_read_only_user):
+    from homeassistant.exceptions import Unauthorized, UnknownUser
+    with pytest.raises(Unauthorized):
+        await _scene_as(hass, hass_read_only_user.id)
+    with pytest.raises(UnknownUser):
+        await _scene_as(hass, "nobody")
+    # allowed another entity only
+    hass_read_only_user.mock_policy({"entities": {"entity_ids": {"scene.other": True}}})
+    with pytest.raises(Unauthorized):
+        await _scene_as(hass, hass_read_only_user.id)
+    assert not hub_http.commands("scenes/command")
+
+
+async def test_a_user_who_may_control_the_scene_runs_it_without_being_an_administrator(
+        hass, hub, hub_http, hass_read_only_user):
+    from homeassistant.auth.const import GROUP_ID_USER
+    user = await hass.auth.async_create_user("Family", group_ids=[GROUP_ID_USER])
+    assert not user.is_admin
+    await _scene_as(hass, user.id)
+    entity_id = er.async_get(hass).async_get_entity_id("scene", DOMAIN, "hub_scene_scene-1")
+    hass_read_only_user.mock_policy({"entities": {"entity_ids": {entity_id: {"control": True}}}})
+    await _scene_as(hass, hass_read_only_user.id)
+    await _scene_as(hass, None)  # an automation
+    assert len(hub_http.commands("scenes/command")) == 3
+
+
+async def test_a_scene_without_an_entity_needs_control_of_everything(hass, hub, hub_http, hass_read_only_user):
+    from homeassistant.auth.const import GROUP_ID_USER
+    from homeassistant.exceptions import Unauthorized
+    registry = er.async_get(hass)
+    registry.async_remove(registry.async_get_entity_id("scene", DOMAIN, "hub_scene_scene-1"))
+    with pytest.raises(Unauthorized):
+        await _scene_as(hass, hass_read_only_user.id)
+    user = await hass.auth.async_create_user("Family", group_ids=[GROUP_ID_USER])
+    await _scene_as(hass, user.id)
+    assert len(hub_http.commands("scenes/command")) == 1

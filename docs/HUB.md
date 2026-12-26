@@ -158,7 +158,7 @@ Under Developer tools → Actions (all take an optional `config_entry_id` when t
 
 | Action | What it does |
 |---|---|
-| `cozify.run_scene` | Turn a scene of the hub on or off, by name or id. |
+| `cozify.run_scene` | Turn a scene of the hub on or off, by name or id. A user needs the right to control the scene's entity. |
 | `cozify.set_rule_state` | Enable or disable a rule of the hub. |
 | `cozify.delete_rule` | Delete a rule; `confirm` must be true. |
 | `cozify.deploy_custom_rule` | Install or upgrade a custom rule (source text or a file in an allowed folder); its instances are recreated with their settings. |
