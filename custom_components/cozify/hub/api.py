@@ -7,6 +7,7 @@ from datetime import UTC, datetime
 import ipaddress
 import json
 import logging
+import uuid
 from collections.abc import Awaitable, Callable, Collection
 from typing import Any
 from urllib.parse import urlencode
@@ -23,6 +24,7 @@ from .const import (
     COZIFY_LOCAL_API_PORT,
     CONNECTION_MODE_LOCAL,
     DEFAULT_API_VERSION,
+    POLL_CLIENT_ID,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -40,6 +42,9 @@ RELAY_TIMEOUT_S = 30
 SEARCH_CONCURRENCY = 256
 SEARCH_PROBE_TIMEOUT = aiohttp.ClientTimeout(total=2)
 SEARCH_DEADLINE_S = 5
+
+# Requests that change nothing on the hub although they are not GETs: allowed in read-only mode.
+READ_ONLY_SAFE = {("POST", "rules/proposals")}
 
 
 def _version_parts(version: str | None) -> tuple[int, ...] | None:
@@ -94,6 +99,19 @@ def token_expiry(token: str | None) -> datetime | None:
     return None
 
 
+def hub_mac(hub_id: str | None) -> str | None:
+    """The hub's MAC address (12 lowercase hex digits) from its id, or None.
+
+    A hub id is a version 1 UUID whose node field is the hub's network MAC address (``...-f8dc7a000000``),
+    so a hub seen on the network can be matched with its id.
+    """
+    try:
+        parsed = uuid.UUID(str(hub_id))
+    except ValueError:
+        return None
+    return f"{parsed.node:012x}" if parsed.version == 1 else None
+
+
 def _ipv4(value: Any) -> str | None:
     """The address as a string if it is an IPv4 address, else None."""
     try:
@@ -108,6 +126,10 @@ class CozifyHubApiError(Exception):
 
 class CozifyHubAuthError(CozifyHubApiError):
     """Authentication error."""
+
+
+class CozifyHubReadOnlyError(CozifyHubApiError):
+    """A write was refused because the entry is in read-only mode (nothing was sent)."""
 
 
 class CozifyHubConnectionError(CozifyHubApiError):
@@ -175,8 +197,10 @@ class CozifyHubApi:
         api_environment: str = API_ENVIRONMENT_PRODUCTION,
         hub_version: str | None = None,
         cloud_url: str | None = None,
+        read_only: bool = False,
     ) -> None:
         self._session = session
+        self.read_only = read_only
         self._hub_token = hub_token
         self._connection_mode = connection_mode
         self._cloud_token = cloud_token
@@ -189,6 +213,17 @@ class CozifyHubApi:
         self._cloud_pinned = cloud_url in cloud_urls(None, api_environment)
         self._cloud_base_url = cloud_url if self._cloud_pinned else cloud_urls(hub_version, api_environment)[0]
         self._api_version = api_version(hub_version)
+
+    @property
+    def is_local(self) -> bool:
+        """Whether the hub is reached on the local network (else through the Cozify cloud)."""
+        return self._connection_mode == CONNECTION_MODE_LOCAL
+
+    @property
+    def features(self) -> list[int]:
+        """The feature codes the hub reports (``spec.feature_name``), empty until its description is read."""
+        features = self.hub_info.get("features")
+        return [f for f in features if isinstance(f, int)] if isinstance(features, list) else []
 
     @property
     def connection_mode(self) -> str:
@@ -292,25 +327,32 @@ class CozifyHubApi:
             self._set_hub_version(version)
         return self.hub_version
 
-    async def _request(self, method: str, endpoint: str, data: Any = None) -> Any:
+    async def _request(self, method: str, endpoint: str, data: Any = None, params: dict | None = None) -> Any:
+        if self.read_only and method.upper() != "GET" and (method.upper(), endpoint) not in READ_ONLY_SAFE:
+            # the one place every write passes
+            raise CozifyHubReadOnlyError(f"{method} {endpoint} not sent: read-only mode")
         # a command the relay could not deliver ("not connected") was not carried out, so another cloud may take it
-        return await self._on_any_cloud(lambda cloud: self._request_versioned(method, endpoint, data, cloud))
+        return await self._on_any_cloud(lambda cloud: self._request_versioned(method, endpoint, data, params, cloud))
 
-    async def _request_versioned(self, method: str, endpoint: str, data: Any, cloud: str | None) -> Any:
+    async def _request_versioned(self, method: str, endpoint: str, data: Any, params: dict | None,
+                                 cloud: str | None) -> Any:
         try:
-            return await self._request_once(method, endpoint, data, cloud)
+            return await self._request_once(method, endpoint, data, params, cloud)
         except _ApiVersionGone:
             # The hub was updated and no longer serves this prefix: read its version and try once more.
             await self.refresh_version()
             try:
-                return await self._request_once(method, endpoint, data, cloud)
+                return await self._request_once(method, endpoint, data, params, cloud)
             except _ApiVersionGone as err:
                 raise CozifyHubConnectionError(f"The hub does not serve API {self._api_version} (410)") from err
 
-    async def _request_once(self, method: str, endpoint: str, data: Any, cloud: str | None) -> Any:
+    async def _request_once(self, method: str, endpoint: str, data: Any, params: dict | None,
+                            cloud: str | None) -> Any:
         url = self._build_url(endpoint, cloud)
         # Local mode uses HTTP — no SSL needed. Cloud uses HTTPS with SSL.
         kwargs: dict = {"headers": self._headers, "json": data}
+        if params:
+            kwargs["params"] = params
         if self._connection_mode != CONNECTION_MODE_LOCAL:
             kwargs["ssl"] = True
         try:
@@ -330,15 +372,36 @@ class CozifyHubApi:
                     if not text:
                         return {}
                     try:
-                        return await resp.json(content_type=None)
-                    except ValueError:
+                        parsed = await resp.json(content_type=None)
+                        if isinstance(parsed, str):
+                            # the relay may hand the hub's answer on as a JSON text holding the JSON: read it once more
+                            try:
+                                return json.loads(parsed, strict=False)
+                            except ValueError:
+                                pass
+                        return parsed
+                    except ValueError as err:
+                        try:
+                            # raw control characters inside a text (a line break in a name or a rule) are
+                            # refused by the strict reader; the answer is otherwise fine
+                            return json.loads(text, strict=False)
+                        except ValueError:
+                            pass
+                        # the answer looks like JSON but does not parse: say where, never what (support needs the cause)
+                        _LOGGER.debug("%s %s: %d characters, not valid JSON: %s", method, endpoint, len(text), err)
                         return text
         except TimeoutError as err:
             raise CozifyHubConnectionError(f"Timeout: {method} {endpoint}") from err
         except aiohttp.ClientError as err:
             raise CozifyHubConnectionError(f"{method} {endpoint}: {type(err).__name__}") from err
 
-    # ── Devices ──
+    # ── Reading the hub ──
+
+    async def poll(self, timestamp: int = 0) -> dict[str, Any]:
+        """What changed on the hub since ``timestamp`` (0: everything), as the hub's delta: ``timestamp`` to
+        poll with next, ``full`` when it is the whole state, and ``polls``, a list of objects like
+        ``{"type": "DEVICE_DELTA", "devices": {id: device}}``; an object that is None was removed."""
+        return await self._request("GET", "hub/poll", params={"ts": timestamp, "cozify_uuid": POLL_CLIENT_ID})
 
     async def get_devices(self) -> dict[str, Any]:
         return await self._request("GET", "devices")
@@ -357,41 +420,50 @@ class CozifyHubApi:
 
     # ── Device Commands ──
 
+    async def device_command(self, commands: list[dict[str, Any]]) -> None:
+        """Send commands as they are (``CMD_DEVICE`` with a partial state, ``CMD_DEVICE_ON`` ...)."""
+        await self._request("PUT", "devices/command", commands)
+
     async def turn_on(self, device_id: str) -> None:
-        await self._request("PUT", "devices/command", [{"id": device_id, "type": "CMD_DEVICE_ON"}])
+        await self.device_command([{"id": device_id, "type": "CMD_DEVICE_ON"}])
 
     async def turn_off(self, device_id: str) -> None:
-        await self._request("PUT", "devices/command", [{"id": device_id, "type": "CMD_DEVICE_OFF"}])
+        await self.device_command([{"id": device_id, "type": "CMD_DEVICE_OFF"}])
 
-    async def set_brightness(self, device_id: str, brightness: float) -> None:
+    async def set_light(self, device_id: str, *, is_on: bool | None = None, transition_ms: int | None = None,
+                        **state: Any) -> None:
+        """A light's state (``STATE_LIGHT``) in one command: brightness 0.0–1.0, colour, and how long the
+        change takes (``transitionMsec``); ``is_on`` only when it is part of the change."""
+        full: dict[str, Any] = {"type": "STATE_LIGHT", **state}
+        if is_on is not None:
+            full["isOn"] = is_on
+        if transition_ms is not None:
+            full["transitionMsec"] = transition_ms
+        await self._set_state(device_id, full)
+
+    async def set_brightness(self, device_id: str, brightness: float, transition_ms: int | None = None) -> None:
         """Set brightness 0.0–1.0."""
-        await self._request("PUT", "devices/command", [{
-            "id": device_id, "type": "CMD_DEVICE",
-            "state": {"type": "STATE_LIGHT", "brightness": brightness},
-        }])
+        await self.set_light(device_id, transition_ms=transition_ms, brightness=brightness)
 
     async def set_color_hs(self, device_id: str, hue_rad: float, saturation: float,
-                            brightness: float | None = None) -> None:
+                            brightness: float | None = None, transition_ms: int | None = None) -> None:
         """Set color. hue in radians (0–2π), saturation 0.0–1.0."""
-        state: dict[str, Any] = {
-            "type": "STATE_LIGHT", "colorMode": "hs",
-            "hue": hue_rad, "saturation": saturation,
-        }
+        state: dict[str, Any] = {"colorMode": "hs", "hue": hue_rad, "saturation": saturation}
         if brightness is not None:
             state["brightness"] = brightness
-        await self._request("PUT", "devices/command", [{"id": device_id, "type": "CMD_DEVICE", "state": state}])
+        await self.set_light(device_id, transition_ms=transition_ms, **state)
 
     async def set_color_temperature(self, device_id: str, kelvin: int,
-                                     brightness: float | None = None) -> None:
+                                     brightness: float | None = None, transition_ms: int | None = None) -> None:
         """Set color temperature in Kelvin."""
-        state: dict[str, Any] = {"type": "STATE_LIGHT", "colorMode": "ct", "temperature": kelvin}
+        state: dict[str, Any] = {"colorMode": "ct", "temperature": kelvin}
         if brightness is not None:
             state["brightness"] = brightness
-        await self._request("PUT", "devices/command", [{"id": device_id, "type": "CMD_DEVICE", "state": state}])
+        await self.set_light(device_id, transition_ms=transition_ms, **state)
 
     async def _set_state(self, device_id: str, state: dict[str, Any]) -> None:
         """CMD_DEVICE with a partial state. The hub ignores a state without its ``type``."""
-        await self._request("PUT", "devices/command", [{"id": device_id, "type": "CMD_DEVICE", "state": state}])
+        await self.device_command([{"id": device_id, "type": "CMD_DEVICE", "state": state}])
 
     async def set_target_temperature(self, device_id: str, temperature: float) -> None:
         """Thermostat setpoint in °C."""
@@ -428,8 +500,47 @@ class CozifyHubApi:
 
     # ── Scene Commands ──
 
+    async def scene_command(self, scene_id: str, on: bool = True) -> None:
+        """Switch a scene on or off in the hub."""
+        await self._request("PUT", "scenes/command",
+                            [{"id": scene_id, "type": "CMD_SCENE_ON" if on else "CMD_SCENE_OFF"}])
+
     async def activate_scene(self, scene_id: str) -> None:
-        await self._request("PUT", "scenes/command", [{"id": scene_id, "type": "CMD_SCENE_ON"}])
+        await self.scene_command(scene_id, True)
+
+    # ── Rule Commands ──
+
+    async def rules(self) -> dict[str, Any]:
+        return await self._request("GET", "rules")
+
+    async def rule_command(self, rule_id: str, on: bool) -> None:
+        """Enable or disable a rule in the hub."""
+        await self._request("PUT", "rules/command",
+                            [{"id": rule_id, "type": "RULE_ON_COMMAND" if on else "RULE_OFF_COMMAND"}])
+
+    async def delete_rule(self, rule_id: str) -> None:
+        await self._request("DELETE", "rules", params={"ruleId": rule_id})
+
+    async def rule_templates(self) -> Any:
+        return await self._request("GET", "rules/templates")
+
+    async def install_rule_template(self, source: str) -> Any:
+        """Install a custom rule. Installing a type that exists DELETES its instances (see ``rules.py``)."""
+        return await self._request("POST", "rules/template", params={"ruleLogic": source})
+
+    async def rule_log(self, rule_type: str | None = None) -> Any:
+        return await self._request("GET", "rules/log", params={"ruleType": rule_type} if rule_type else None)
+
+    async def rule_proposals(self, device_ids: list[str], room: str | None, max_num: int = 5) -> Any:
+        """The rules the hub suggests for some devices (a POST that changes nothing on the hub)."""
+        command: dict[str, Any] = {"type": "CMD_GET_PROPOSALS", "deviceIds": device_ids, "maxNum": max_num}
+        if room:
+            command["room"] = room
+        return await self._request("POST", "rules/proposals", [command])
+
+    async def save_rule(self, config: dict[str, Any], on_config: dict[str, Any] | None = None) -> Any:
+        body = {"rules": [config], "onConfiguration": on_config or {"type": "RULE_ON_CFG", "scenes": [], "timers": []}}
+        return await self._request("PUT", "rules", body)
 
 
 class CozifyHubAuth:

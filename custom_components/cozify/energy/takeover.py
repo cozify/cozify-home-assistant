@@ -282,7 +282,7 @@ async def async_adopt_hub_reader(hass: HomeAssistant, han_entry) -> None:
 async def _async_adopt_reader(hass: HomeAssistant, han_entry, hub, device_id: str) -> None:
     from homeassistant.helpers.entity_platform import async_get_platforms
 
-    from .learning import METERS, async_stop, get
+    from .learning import ENABLED, METERS, SHOWN, async_stop, get
     from .nilm_runtime import db_path
 
     key = f"hub_{device_id}"
@@ -311,7 +311,13 @@ async def _async_adopt_reader(hass: HomeAssistant, han_entry, hub, device_id: st
     settings = meters.pop(device_id, None)
     if settings:
         # the learning's settings come along (the HAN's own win; a role was the hub meter's, not the HAN's)
-        learned = {k: v for k, v in settings.items() if k != "learning_role"}
+        # What the hub's meter shows and whether it learns stay with the hub's meter, which goes on as a plain
+        # meter: its being off or hidden says nothing about the HAN (it would switch the HAN off or hide it).
+        own = ("learning_role", ENABLED, SHOWN)
+        learned = {k: v for k, v in settings.items() if k not in own}
+        stays = {k: v for k, v in settings.items() if k in (ENABLED, SHOWN)}
+        if stays:
+            meters[device_id] = stays
         hass.config_entries.async_update_entry(han_entry, options={**learned, **han_entry.options})
         hass.config_entries.async_update_entry(hub, options={**hub.options, METERS: meters})
     if moved or moving or settings:

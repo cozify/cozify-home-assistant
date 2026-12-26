@@ -98,10 +98,14 @@ making a release. Contributors' guidelines are in `.github/CONTRIBUTING.md`.
   token and hub key (28 days) are renewed while loaded, for every entry of the account; adding another hub offers
   the accounts already signed in.
 - **A Cozify HUB** signs in through the Cozify cloud (e-mail and one-time code), finds the hub on the
-  local network and then polls its local API (`hub/api.py`, `hub/coordinator.py`).
-- **Two dashboards**, both served by the integration (`web.py`): `custom:cozify-han` (the meter,
-  `frontend/cozify-han-strategy.js`, websocket `cozify/han_dashboard`) and `custom:cozify-energy`
-  (appliance learning, `frontend/cozify-energy-strategy.js`, websocket `cozify/energy_dashboard`).
+  local network (mDNS, DHCP or the cloud's LAN candidates, each identified by the hub's own `/hub`) and then
+  asks it only for what changed (`hub/poll`, every 2 s locally and 5 s through the relay; `hub/api.py`,
+  `hub/coordinator.py`).
+- **Three dashboards**, all served by the integration (`web.py`): `custom:cozify-han` (the meter,
+  `frontend/cozify-han-strategy.js`, websocket `cozify/han_dashboard`), `custom:cozify-hub` (a hub,
+  `frontend/cozify-hub-strategy.js`, websocket `cozify/hub_dashboard`, `hub/dashboard.py`) and
+  `custom:cozify-energy` (appliance learning, `frontend/cozify-energy-strategy.js`, websocket
+  `cozify/energy_dashboard`). They follow `docs/UI_STANDARD.md`.
 - Entity ids come from the English names in every language.
 
 ## Development flow
@@ -134,8 +138,8 @@ bug; a change that completes a rule updates the file in the same pull request.
 What keeps Silver:
 
 - A rule is `done` only when every kind meets it; the comment says how each does.
-- `parallel-updates`: every top-level platform module sets `PARALLEL_UPDATES` (`0` for sensor and
-  binary_sensor, which only read; `1` for the platforms that act). A new platform sets it too; the
+- `parallel-updates`: every top-level platform module sets `PARALLEL_UPDATES` (`0` for sensor,
+  binary_sensor and event, which only report; `1` for the platforms that act). A new platform sets it too; the
   quality-scale test checks the list against the kinds' `PLATFORMS`.
 - `log-when-unavailable`: the HAN's and the hub's coordinators log the outage and the recovery once
   each; `LiveSource` logs once when the meter's power goes missing and once when it is back. Never log a
@@ -150,8 +154,7 @@ What keeps Silver:
   brings its tests.
 
 **Then Gold**, kind by kind (the comments in `quality_scale.yaml` say which kind lags): for a Cozify HUB
-`discovery`, `discovery-update-info`, `reconfiguration-flow`, `dynamic-devices`,
-`stale-devices` and its README parts (`docs-examples`, `docs-supported-devices`, `docs-use-cases`); for
+`reconfiguration-flow`, `stale-devices` and its README part `docs-supported-devices`; for
 appliance learning `entity-category` and `entity-device-class`; for a Cozify HAN and a Cozify HUB
 `entity-translations` and `repair-issues`; for all of them `exception-translations`, `icon-translations`,
 `entity-disabled-by-default` and README `docs-known-limitations`. Platinum adds `strict-typing`.
@@ -174,8 +177,8 @@ the required checks on `main` (below), and a release.
 
 - `validate.yml`: `hacs/action` and `hassfest`.
 - `tests.yml`: pytest per Home Assistant release and **Dashboard templates**
-  (`node tests/js/run-han-templates.mjs` and `node tests/js/run-energy-templates.mjs`): they generate
-  both dashboards in every language and run every button-card `[[[ … ]]]` template. A template that throws renders nothing, and no Python test sees it.
+  (`node tests/js/run-han-templates.mjs`, `run-hub-templates.mjs` and `run-energy-templates.mjs`): they generate
+  the dashboards in every language and run every button-card `[[[ … ]]]` template. A template that throws renders nothing, and no Python test sees it.
 
 **Required on `main`** (ruleset "Protect default branch"): `Hassfest`, `HACS`, `Dashboard templates`,
 `Sanity` and the checks of the two supported Home Assistant releases (now `pytest (HA 2026.11)` and

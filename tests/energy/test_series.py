@@ -47,13 +47,13 @@ async def test_matched_series_names_the_runs_and_new_ones(hass, mock_meter, tmp_
     shift = time.time() - 2 * 86400 - 600
     for s, e in runs:
         rt.store.add_cycle(Cycle(s + shift, e + shift, [0, 120.0, 0], [0, 40.0, 0], 1.0))
-    rt._names["sensor.kitchen_fridge_temperature"] = "Kylskåpet"
+    rt._names["sensor.kitchen_fridge_temperature"] = "The fridge"
     rules = await rt.async_match_series(temps={"sensor.kitchen_fridge_temperature": [(t + shift, v) for t, v in temps]})
-    assert [r["name"] for r in rules.values()] == ["Kylskåpet"]
+    assert [r["name"] for r in rules.values()] == ["The fridge"]
     assert rt.store.count("auto") == len(runs) and rt.store.count("new") == 0
     await hass.async_add_executor_job(rt.refresh_stats)
-    assert "Kylskåpet" in rt.appliances() and rt.source("Kylskåpet") == "recognised"
-    assert rt._namer(Cycle(time.time(), None, [0, 118.0, 0], [0, 40.0, 0], 1.0)) == "Kylskåpet"   # the next run too
+    assert "The fridge" in rt.appliances() and rt.source("The fridge") == "recognised"
+    assert rt._namer(Cycle(time.time(), None, [0, 118.0, 0], [0, 40.0, 0], 1.0)) == "The fridge"   # the next run too
     assert rt.store.load_series()
 
 
@@ -84,17 +84,14 @@ def test_usage_pattern_describes_a_fridge_and_a_sauna():
     assert series.usage_pattern([(0, 600)], hour) is None
 
 
-async def test_fridge_from_temperature_is_derived_and_keeps_its_name(hass, mock_meter, tmp_path):
-    """1.17.1: it is not measured by a device, and its name is the sensor's, so there is nothing to rename."""
+async def test_fridge_from_temperature_is_derived_and_takes_a_name_of_your_own(hass, mock_meter, tmp_path):
+    """It is not measured by a device: the temperature sensor keeps its own name, the appliance takes yours."""
     mock_meter()
     entry = await _setup(hass, {"appliance_learning": True}, tmp_path)
     rt = entry.runtime_data.nilm
-    rt.thermal = {"Kylskåpet": {"entity": "sensor.f", "power_w": 40, "kwh": 0.2, "cost": None, "pattern": None,
-                                "running": False, "runs_today": 3}}
-    assert rt.source("Kylskåpet") == "derived"
-    rt.async_edit(name="Kylskåpet")
-    await hass.async_block_till_done()
-    assert hass.states.get("text.cozify_energy_new_appliance_name").state == "unavailable"
-    rt.async_edit(name=None)
+    rt.thermal = {"Fridge": {"entity": "sensor.f", "power_w": 40, "kwh": 0.2, "cost": None, "pattern": None,
+                             "running": False, "runs_today": 3}}
+    assert rt.source("Fridge") == "derived"
+    rt.async_edit(name="Fridge")
     await hass.async_block_till_done()
     assert hass.states.get("text.cozify_energy_new_appliance_name").state != "unavailable"

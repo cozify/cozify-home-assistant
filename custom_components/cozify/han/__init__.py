@@ -15,13 +15,14 @@ from homeassistant.const import CONF_HOST
 from homeassistant.core import HomeAssistant, callback
 
 from ..takeover import async_take_over
+from .alarm_entities import AlarmRuntime
 from .coordinator import HanConfigEntry, async_setup_han
 from .dashboard import async_setup_dashboard
 
 from ..energy.learning import PLATFORMS as LEARNING_PLATFORMS
 
 # the HAN's own platforms first, then the ones only its appliance learning has
-PLATFORMS = list(dict.fromkeys(["sensor", "binary_sensor", "select", *LEARNING_PLATFORMS]))
+PLATFORMS = list(dict.fromkeys(["sensor", "binary_sensor", "select", "number", "switch", *LEARNING_PLATFORMS]))
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: HanConfigEntry) -> bool:
@@ -35,6 +36,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: HanConfigEntry) -> bool:
     await async_adopt_all(hass, entry)
     # Read the HAN first: if it does not answer, Home Assistant retries the setup later
     entry.runtime_data = await async_setup_han(hass, entry)
+    # The alarms read every update of the meter; their entities are on the binary sensor and number platforms
+    entry.runtime_data.alarms = AlarmRuntime(hass, entry, entry.runtime_data.coordinator)
+    await entry.runtime_data.alarms.async_start()
     _retitle(hass, entry)
     # what a hub learned of this HAN before it was added directly (the HAN is known now: its uuid and serial)
     from ..energy.takeover import async_adopt_hub_reader
@@ -92,8 +96,11 @@ async def update_listener(hass: HomeAssistant, entry: ConfigEntry) -> None:
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    """The platforms first; the appliance learning stops after that."""
-    return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+    """The platforms first; the alarms and the appliance learning stop after that."""
+    unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+    if unloaded and getattr(entry, "runtime_data", None) is not None and entry.runtime_data.alarms is not None:
+        await entry.runtime_data.alarms.async_stop()      # the platforms first, then what feeds them
+    return unloaded
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:

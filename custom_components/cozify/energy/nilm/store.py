@@ -142,7 +142,7 @@ class Store:
         names taken from a device that is a meter itself, so they can be decided again."""
         n = self.db.execute(
             "UPDATE cycles SET label=NULL, label_src=NULL, sig_id=NULL, score=NULL, status='new'"
-            " WHERE status='auto' AND label_src IN ('auto:seed','auto:personal')"
+            " WHERE status='auto' AND label_src IN ('auto:seed','auto:personal','auto:community')"
             " AND abs(dp1)+abs(dp2)+abs(dp3) >= ?", (min_w,)).rowcount
         if not_meter is not None:
             for r in self.db.execute("SELECT id, label FROM cycles WHERE label_src='metered'").fetchall():
@@ -227,6 +227,13 @@ class Store:
         self.db.execute("UPDATE usage SET name=? WHERE name=? AND NOT EXISTS"
                         " (SELECT 1 FROM usage u WHERE u.day=usage.day AND u.name=?)", (new, old, new))
         self.db.execute("DELETE FROM usage WHERE name=?", (old,))
+        self.db.commit()
+        return n
+
+    @_locked
+    def set_category(self, name: str, category: str) -> int:
+        """The group of an appliance the user named; it decides the icon."""
+        n = self.db.execute("UPDATE personal SET category=? WHERE name=?", (category, name)).rowcount
         self.db.commit()
         return n
 
@@ -397,6 +404,25 @@ class Store:
             " SUM(CASE WHEN cost IS NULL AND kwh >= 0.05 THEN 1 ELSE 0 END) AS missing"
             " FROM usage WHERE day>=? GROUP BY name", (day,))}
 
+    @_locked
+    def unexplained_since(self, day: str, names: set[str]) -> float:
+        """kWh that neither the named appliances nor the always-on load explain, summed day by day.
+
+        Each day is clamped at zero before the days are added: a day on which the appliances add up to more than
+        the meter (estimates from history, a day without a stored total) must not eat the unexplained energy of
+        the other days of the period.
+        """
+        days: dict[str, dict[str, float]] = {}
+        for r in self.db.execute("SELECT day, name, kwh FROM usage WHERE day>=?", (day,)):
+            d = days.setdefault(r["day"], {"total": 0.0, "base": 0.0, "known": 0.0})
+            if r["name"] == "__total__":
+                d["total"] += r["kwh"] or 0.0
+            elif r["name"] == "__base__":
+                d["base"] += r["kwh"] or 0.0
+            elif r["name"] in names:
+                d["known"] += r["kwh"] or 0.0
+        return sum(max(0.0, d["total"] - d["base"] - d["known"]) for d in days.values())
+
     # --- personal signatures -------------------------------------------
     @_locked
     def learn(self, sid: str, name: str, category: str, c: Cycle) -> str:
@@ -474,6 +500,11 @@ class Store:
         self.db.execute("UPDATE cycles SET sig_id=?, score=?, label=?, label_src=?, status='auto' WHERE id=?",
                         (sig_id, score, label, src, cid))
         self.db.commit()
+
+    @_locked
+    def personal_rows(self) -> list[dict]:
+        """The learned signatures as stored (seconds, watts): what an export of a contribution is made from."""
+        return [dict(r) for r in self.db.execute("SELECT * FROM personal ORDER BY name, power_w")]
 
     @_locked
     def personal_signatures(self):

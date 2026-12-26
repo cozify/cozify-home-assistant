@@ -42,6 +42,7 @@ from .source import HUB_PHASE_KEYS, LiveSource, Meter, resolve
 _LOGGER = logging.getLogger(__name__)
 
 ENABLED = "learning"            # option: the learning of this meter runs (default on)
+SHOWN = "show_in_dashboard"     # option: the meter has a tab in the Cozify Energy dashboard (default on)
 ROLE = "learning_role"          # option: main, group or duplicate (default: see roles())
 ROLE_MAIN, ROLE_GROUP, ROLE_DUPLICATE = "main", "group", "duplicate"
 ROLES = (ROLE_MAIN, ROLE_GROUP, ROLE_DUPLICATE)
@@ -65,6 +66,8 @@ class LearningData:
     live: LiveSource | None = None      # the meter's live readings
     # the main meter: group circuits not subtracted now because they have been silent (key -> since, wall clock)
     silent_groups: dict[str, float] = field(default_factory=dict)
+    twin_since: float | None = None     # a group circuit that reads the same as the main meter since (monotonic)
+    twin_levels: set = field(default_factory=set)
 
 
 class Learning:
@@ -82,6 +85,7 @@ class Learning:
         self.object_prefix = object_prefix      # entity ids: <domain>.<prefix>_<English name>
         self.device_id = device_id              # the hub's own id of the meter (a hub meter only)
         self.runtime_data: LearningData | None = None
+        self.auto_off = False                   # a duplicate reading: off unless the user switched it on (see _default_off)
 
     # --- where the learning code expects a config entry ---------------------------------------------
     @property
@@ -136,7 +140,11 @@ class Learning:
     # --- options --------------------------------------------------------------------------------------
     @property
     def enabled(self) -> bool:
-        return bool(self.options.get(ENABLED, True))
+        return bool(self.options.get(ENABLED, not self.auto_off))
+
+    @property
+    def shown(self) -> bool:
+        return bool(self.options.get(SHOWN, True))
 
     def host_options(self, changes: dict, base: dict | None = None) -> dict:
         """The host entry's options (or `base`) with this learning's options changed; None removes one."""
@@ -150,6 +158,21 @@ class Learning:
             options[METERS] = meters
             return options
         return merged(options)
+
+
+@callback
+def async_save_quietly(hass: HomeAssistant, learning, changes: dict) -> None:
+    """Change a learning's options without starting its meter's entry again (what the dashboard's fields keep,
+    such as an appliance's make, model and type): the host's update listener compares the options with the ones
+    it was loaded with, so those are changed too."""
+    host = getattr(learning, "host", learning)
+    options = learning.host_options(changes) if hasattr(learning, "host_options") else {**learning.options, **changes}
+    loaded = getattr(host, "runtime_data", None)
+    if loaded is not None:
+        # a Cozify HAN's HanData and a Cozify HUB's coordinator keep `options`, another meter's Learning
+        # `loaded_options`
+        setattr(loaded, "loaded_options" if isinstance(loaded, Learning) else "options", dict(options))
+    hass.config_entries.async_update_entry(host, options=options)
 
 
 # --- the learnings of an entry ---------------------------------------------------------------------
@@ -179,14 +202,15 @@ def is_hub_meter(device: dict) -> bool:
 def hub_learnings(entry: ConfigEntry) -> list[Learning]:
     """A Cozify HUB entry's learnings: one per 3-phase meter behind it, on the meter's device. A reader that a
     Cozify HAN entry shows is that HAN's (its HAN entry learns)."""
-    from ..hub.han_link import hub_identifier
+    from ..hub.han_link import has_han_entry, hub_identifier
 
     coordinator = getattr(entry, "runtime_data", None)
     devices = ((getattr(coordinator, "data", None) or {}).get("devices") or {})
     links = getattr(coordinator, "han_links", {}) or {}
+    hass = getattr(coordinator, "hass", None)
     out = []
     for device_id, device in sorted(devices.items(), key=lambda kv: (str(kv[1].get("name") or kv[0]).lower(), kv[0])):
-        if device_id in links or not is_hub_meter(device):
+        if device_id in links or not is_hub_meter(device) or (hass is not None and has_han_entry(hass, device)):
             continue
         name = str(device.get("name") or device_id)
         data = {SOURCE: SOURCE_HUB, METER_ENTRY: entry.entry_id, METER_DEVICE: device_id}
@@ -320,12 +344,64 @@ def _module(platform: str):
             "switch": switch}[platform]
 
 
+def _default_off(hass: HomeAssistant, learning: Learning) -> bool:
+    """Whether a learning that the user has not switched on or off yet stays off, because the same consumption is
+    learned elsewhere: a HAN that a hub reads (the HAN is read directly by its own entry; the user can still
+    switch the hub's reading on). (A second Cozify HAN
+    is a group circuit by default; one that shows the same consumption is given the role Duplicate.)"""
+    if learning.host.data.get(KIND) == KIND_HUB:
+        from ..hub.han_link import HAN_READER, han_serial
+        devices = ((getattr(learning.host.runtime_data, "data", None) or {}).get("devices") or {})
+        device = devices.get(learning.device_id) or {}
+        return device.get("type") == HAN_READER or han_serial(device) is not None
+    return False
+
+
+TWIN_MIN_W = 300.0              # readings below this say nothing: both meters idle
+TWIN_TOL = 0.05                 # the totals agree within this share
+TWIN_S = 1200.0                 # ... for this long, over at least TWIN_LEVELS different loads
+TWIN_LEVELS = 3
+
+
+def _twin_issue(learning: Learning) -> str:
+    return f"same_connection_{learning.key}"
+
+
+def _twin_sample(hass: HomeAssistant, learning: Learning, p: list[float]) -> None:
+    """A group circuit whose total keeps equal to the main meter's, through different loads, measures the same
+    connection: ask the user to give it the role "the whole connection again" (a reference, not a second learner)."""
+    from homeassistant.helpers import issue_registry as ir
+
+    data = learning.runtime_data
+    main = get(hass, next((k for k, r in roles(hass).items() if r == ROLE_MAIN), None))
+    if data is None:
+        return
+    if data.role != ROLE_GROUP or main is None or main is learning or main.live is None or main.live.latest is None:
+        ir.async_delete_issue(hass, DOMAIN, _twin_issue(learning))
+        return
+    now, (stamp, other, _q) = time.monotonic(), main.live.latest
+    mine, theirs = sum(p), sum(other)
+    if now - stamp > 30 or max(mine, theirs) < TWIN_MIN_W:
+        return
+    if abs(mine - theirs) > TWIN_TOL * max(mine, theirs):
+        data.twin_since, data.twin_levels = None, set()
+        ir.async_delete_issue(hass, DOMAIN, _twin_issue(learning))
+        return
+    data.twin_since = data.twin_since if data.twin_since is not None else now
+    data.twin_levels.add(round(mine / 200.0))
+    if now - data.twin_since >= TWIN_S and len(data.twin_levels) >= TWIN_LEVELS:
+        ir.async_create_issue(hass, DOMAIN, _twin_issue(learning), is_fixable=False,
+                              severity=ir.IssueSeverity.WARNING, translation_key="same_connection",
+                              translation_placeholders={"meter": learning.title, "main": main.title})
+
+
 # --- starting and stopping ------------------------------------------------------------------------
 
 async def async_start(hass: HomeAssistant, learning: Learning, meter: Meter | None = None) -> None:
     """Start one learning (the host's platforms are set up). Off: only its switch. A meter whose sensors are
     not there yet (disabled by the user) gets no learning until the host is set up again."""
     hass.data.setdefault(DOMAIN, {}).setdefault(_REGISTRY, {})[learning.key] = learning
+    learning.auto_off = _default_off(hass, learning)
     role = role_of(hass, learning.key)
     learning.runtime_data = data = LearningData(meter=None, role=role)
     if learning.enabled:
@@ -340,12 +416,18 @@ async def async_start(hass: HomeAssistant, learning: Learning, meter: Meter | No
             await hass.async_add_executor_job(load_models)      # the catalogues are read once, outside the loop
             await hass.async_add_executor_job(describe._words)
             async_setup_report(hass)
+            from .library_sync import async_setup_library
+            await async_setup_library(hass)     # the shared appliance library, read into the learning below
             rt = await async_setup_nilm(hass, learning, data.meter)
             if rt is not None:
                 adjust = _subtract_groups(hass, learning.key) if role == ROLE_MAIN else None
                 if role == ROLE_MAIN:
                     rt.history_groups = lambda: _group_sensors(hass, learning.key)
-                live = LiveSource(hass, data.meter, rt.async_feed, adjust=adjust)
+                async def feed(p, q=None, _rt=rt, _learning=learning):
+                    await _rt.async_feed(p, q)
+                    _twin_sample(hass, _learning, p)
+
+                live = LiveSource(hass, data.meter, feed, adjust=adjust)
                 rt.live = data.live = live
                 live.start()
     adders = hass.data[DOMAIN].get(_ADDERS, {})
@@ -361,6 +443,8 @@ async def async_start(hass: HomeAssistant, learning: Learning, meter: Meter | No
 
 async def async_stop(hass: HomeAssistant, learning: Learning) -> None:
     """Stop one learning (after the host's platforms have unloaded)."""
+    from .library_sync import release_library
+
     found = hass.data.get(DOMAIN, {}).get(_REGISTRY, {})
     if found.get(learning.key) is learning:
         found.pop(learning.key)
@@ -373,6 +457,7 @@ async def async_stop(hass: HomeAssistant, learning: Learning) -> None:
     if data.nilm is not None:
         await data.nilm.async_stop()
         data.nilm = None
+    release_library(hass, learning.key)     # the shared library's pull stops with the last learning
 
 
 async def async_start_all(hass: HomeAssistant, entry: ConfigEntry, learnings: list[Learning],

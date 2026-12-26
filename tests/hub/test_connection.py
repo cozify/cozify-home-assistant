@@ -225,7 +225,7 @@ async def test_remote_through_the_older_cloud_polls_that_cloud(hass, aioclient_m
     await hass.async_block_till_done()
     entry = result["result"]
     assert entry.state is ConfigEntryState.LOADED
-    headers = hub_http.calls("get", "devices")[0][3]
+    headers = hub_http.calls("get", "hub/poll")[0][3]  # the delta poll, through the relay
     assert (headers["Authorization"], headers["X-Hub-Key"]) == ("cloud-token", hub_key(HUB_ID, "Home hub"))
     assert hass.states.get("sensor.home_hub_connection").state == "remote"
     await _unload(hass, result)
@@ -371,7 +371,7 @@ async def test_a_refusal_at_run_time_backs_off_and_clears(hass, cloud, hub_api):
     entry = _remote_entry()
     await _setup(hass, entry)
     coordinator = entry.runtime_data
-    assert coordinator.update_interval == timedelta(seconds=30)
+    assert coordinator.update_interval == timedelta(seconds=5)  # the delta poll through the cloud
     hub_api["get_devices"].side_effect = CozifyHubRemoteNotAllowed("402")
     await coordinator.async_refresh()
     assert _issue(hass, "remote_not_allowed", entry) is not None
@@ -386,7 +386,7 @@ async def test_a_refusal_at_run_time_backs_off_and_clears(hass, cloud, hub_api):
     assert coordinator.update_interval == REMOTE_REFUSED_MAX
     hub_api["get_devices"].side_effect = None
     await coordinator.async_refresh()
-    assert coordinator.update_interval == timedelta(seconds=30)
+    assert coordinator.update_interval == timedelta(seconds=5)  # the delta poll through the cloud
     assert _issue(hass, "remote_refused", entry) is None
     assert hass.states.get(CONNECTION).state == "remote"
     assert await hass.config_entries.async_unload(entry.entry_id)

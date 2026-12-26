@@ -310,8 +310,8 @@ async def test_indoor_units_become_one_heat_pump_with_its_own_name(hass, mock_me
     assert rt.store.meter_names()["sensor.c_current_power"] == "Heat pump (Panasonic)"   # kept over a restart
     # the name you give it is kept when one more unit joins later
     await rt.async_rename("Heat pump (Panasonic)", "Panasonic AC Multisplitter")
-    rt.meters.add("sensor.d_current_power", "Gästrummet", role="climate")
-    rt._names["sensor.d_current_power"] = rt._device_name["sensor.d_current_power"] = "Gästrummet"
+    rt.meters.add("sensor.d_current_power", "Guest room", role="climate")
+    rt._names["sensor.d_current_power"] = rt._device_name["sensor.d_current_power"] = "Guest room"
     for _ in range(3):
         rt.meters._twin_hit("sensor.c_current_power", "sensor.d_current_power")
     assert rt.meters.meters["sensor.d_current_power"].name == "Panasonic AC Multisplitter"
@@ -354,3 +354,16 @@ def test_without_the_seed_file_no_appliance_kinds_are_known(tmp_path):
 
     with patch("custom_components.cozify.energy.nilm.signatures.LIB_DIR", tmp_path):
         assert household._seed_kinds() == {}
+
+
+def test_unidentified_energy_is_summed_day_by_day():
+    """A day on which the appliances add up to more than the meter must not eat the other days' unidentified energy
+    (the table showed 6.8 kWh over 7 days and 0.0 for the month)."""
+    store = Store(":memory:")
+    store.add_usage([("2026-01-03", "__total__", 20.0, None), ("2026-01-03", "__base__", 5.0, None),
+                     ("2026-01-03", "Oven", 8.0, None),                       # 7 kWh not identified
+                     ("2026-01-01", "__total__", 4.0, None), ("2026-01-01", "__base__", 1.0, None),
+                     ("2026-01-01", "Oven", 9.0, None)])                      # estimates above the meter
+    assert store.unexplained_since("2026-01-03", {"Oven"}) == 7.0
+    assert store.unexplained_since("2026-01-01", {"Oven"}) == 7.0              # the month is not smaller than the week
+    assert store.unexplained_since("2026-01-01", set()) == 18.0         # unknown names are not appliances

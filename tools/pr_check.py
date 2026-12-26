@@ -34,6 +34,12 @@ TOOL_TRAILERS = re.compile(
     r"^(Co-Authored-By:.*(claude|anthropic|copilot|codex|openai|gemini|cursor)|Claude-Session:|.*Generated with \[?Claude)",
     re.IGNORECASE | re.MULTILINE,
 )
+# A real device serial or hub id in test data or docs (AGENTS.md: only placeholders such as SN-A01-0000
+# and ids made of zeros). Hub ids are time-based UUIDs whose last group is a MAC address; a made-up one
+# starts that group with a zero.
+SERIAL = re.compile(r"\bSN-[A-Z]\d{2}-(?!0000\b)\d{4}\b")
+HUB_ID = re.compile(r"\b[0-9a-f]{8}-[0-9a-f]{4}-1[0-9a-f]{3}-[0-9a-f]{4}-(?!0)[0-9a-f]{12}\b")
+TEXT_SUFFIXES = {".py", ".md", ".json", ".js", ".yaml", ".yml", ".txt"}
 
 
 def git(*args: str) -> str:
@@ -54,6 +60,11 @@ def check_tree() -> list[str]:
         path = ROOT / name
         if path.is_file() and path.stat().st_size > MAX_BYTES:
             problems.append(f"{name}: {path.stat().st_size} bytes, over {MAX_BYTES}")
+        if name != "tools/pr_check.py" and path.suffix in TEXT_SUFFIXES and path.is_file():
+            text = path.read_text(encoding="utf-8", errors="ignore")
+            for pattern, what in ((SERIAL, "a device serial"), (HUB_ID, "a hub id")):
+                if pattern.search(text):
+                    problems.append(f"{name}: looks like {what}; use a placeholder (SN-A01-0000, zeros)")
     return problems + check_translations()
 
 

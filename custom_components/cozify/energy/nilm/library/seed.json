@@ -232,7 +232,7 @@
       "phases": 3,
       "power_w": 8000,
       "power_tol": 0.5,
-      "dur_min_s": 900,
+      "dur_min_s": 300,
       "dur_max_s": 86400,
       "confidence": 0.4,
       "mask": true,
@@ -253,7 +253,7 @@
       "phases": 1,
       "power_w": 2200,
       "power_tol": 0.4,
-      "dur_min_s": 900,
+      "dur_min_s": 300,
       "dur_max_s": 86400,
       "confidence": 0.2,
       "mask": true,
@@ -326,13 +326,140 @@
         "fi": "Sisätilanlämmitin"
       },
       "kind": "car_heater"
+    },
+    {
+      "id": "ev_charger_3ph_10a",
+      "name": "Elbilsladdning (3-fas, 10 A)",
+      "category": "ev",
+      "phases": 3,
+      "power_w": 6900,
+      "power_tol": 0.1,
+      "dur_min_s": 300,
+      "dur_max_s": 86400,
+      "confidence": 0.5,
+      "mask": true,
+      "src": [
+        "mains"
+      ],
+      "names": {
+        "sv": "Elbilsladdning (3-fas, 10 A)",
+        "en": "EV charging (3-phase, 10 A)",
+        "fi": "Sähköauton lataus (3-vaihe, 10 A)"
+      },
+      "kind": "ev"
+    },
+    {
+      "id": "ev_charger_3ph_16a",
+      "name": "Elbilsladdning (3-fas, 16 A)",
+      "category": "ev",
+      "phases": 3,
+      "power_w": 11000,
+      "power_tol": 0.1,
+      "dur_min_s": 300,
+      "dur_max_s": 86400,
+      "confidence": 0.5,
+      "mask": true,
+      "src": [
+        "mains"
+      ],
+      "names": {
+        "sv": "Elbilsladdning (3-fas, 16 A)",
+        "en": "EV charging (3-phase, 16 A)",
+        "fi": "Sähköauton lataus (3-vaihe, 16 A)"
+      },
+      "kind": "ev"
+    },
+    {
+      "id": "ev_charger_3ph_32a",
+      "name": "Elbilsladdning (3-fas, 32 A)",
+      "category": "ev",
+      "phases": 3,
+      "power_w": 22000,
+      "power_tol": 0.1,
+      "dur_min_s": 300,
+      "dur_max_s": 86400,
+      "confidence": 0.5,
+      "mask": true,
+      "src": [
+        "mains"
+      ],
+      "names": {
+        "sv": "Elbilsladdning (3-fas, 32 A)",
+        "en": "EV charging (3-phase, 32 A)",
+        "fi": "Sähköauton lataus (3-vaihe, 32 A)"
+      },
+      "kind": "ev"
+    },
+    {
+      "id": "sauna_heater_6kw",
+      "name": "Bastuaggregat 6 kW",
+      "category": "heating",
+      "phases": 3,
+      "power_w": 6000,
+      "power_tol": 0.1,
+      "dur_min_s": 10,
+      "dur_max_s": 14400,
+      "confidence": 0.5,
+      "src": [
+        "mains"
+      ],
+      "names": {
+        "sv": "Bastuaggregat 6 kW",
+        "en": "Sauna heater 6 kW",
+        "fi": "Kiuas 6 kW"
+      },
+      "kind": "sauna",
+      "elements": true
+    },
+    {
+      "id": "sauna_heater_9kw",
+      "name": "Bastuaggregat 9 kW",
+      "category": "heating",
+      "phases": 3,
+      "power_w": 9000,
+      "power_tol": 0.1,
+      "dur_min_s": 10,
+      "dur_max_s": 14400,
+      "confidence": 0.5,
+      "src": [
+        "mains"
+      ],
+      "names": {
+        "sv": "Bastuaggregat 9 kW",
+        "en": "Sauna heater 9 kW",
+        "fi": "Kiuas 9 kW"
+      },
+      "kind": "sauna",
+      "elements": true
+    },
+    {
+      "id": "sauna_heater_10_5kw",
+      "name": "Bastuaggregat 10.5 kW",
+      "category": "heating",
+      "phases": 3,
+      "power_w": 10500,
+      "power_tol": 0.1,
+      "dur_min_s": 10,
+      "dur_max_s": 14400,
+      "confidence": 0.5,
+      "src": [
+        "mains"
+      ],
+      "names": {
+        "sv": "Bastuaggregat 10.5 kW",
+        "en": "Sauna heater 10.5 kW",
+        "fi": "Kiuas 10.5 kW"
+      },
+      "kind": "sauna",
+      "elements": true
     }
   ],
   "sources": {
     "sahkoteho2019": "Harsia et al., Sähköteho-opas 2019, Tampere University (ISBN 978-952-03-1078-3). Facts only, cited.",
     "helen": "Helen Oy, Elapparaternas elförbrukning i siffror (consumption figures of electric appliances). Facts only, cited.",
     "kelly2015": "Kelly & Knottenbelt, Neural NILM, ACM BuildSys 2015 (UK-DALE): appliance on-power thresholds and minimum on/off times, as tabulated in arXiv:2010.16050. Facts only, cited.",
-    "nilm_metadata": "nilmtk/nilm_metadata, central appliance metadata, Apache License 2.0."
+    "nilm_metadata": "nilmtk/nilm_metadata, central appliance metadata, Apache License 2.0.",
+    "mains": "Mains arithmetic: power = number of phases x 230 V x current, for the standard charging currents of IEC 61851 and the standard sizes of 3-phase sauna heaters. Facts only, no measurements."
   },
   "_fields": {
     "kind": "Which household appliance this is (ev, sauna, water_heater, air_heat_pump, car_heater, dishwasher, washer, dryer). A kind the household says it does not have is never guessed.",

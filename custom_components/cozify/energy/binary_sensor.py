@@ -79,7 +79,7 @@ class ApplianceSensor(EnergyEntity, BinarySensorEntity):
     def extra_state_attributes(self):
         last = self._rt.seen.get(self._name) or {}
         ts = lambda v: dt_util.utc_from_timestamp(v).isoformat() if v else None  # noqa: E731
-        run = self._rt.runs.get(self._name) or {}
+        run = self._rt.run_of(self._name)
         return {
             "category": self._rt.appliances().get(self._name),
             "last_power_w": last.get("power_w"),

@@ -4,6 +4,7 @@ The hub is mocked at the HTTP level, so the integration's own API client builds 
 PUT /cc/1.14/devices/command with [{"id": ..., "type": "CMD_DEVICE", "state": {"type": "STATE_X", ...}}].
 """
 import math
+from unittest.mock import AsyncMock, patch
 
 import pytest
 from homeassistant.helpers import device_registry as dr, entity_registry as er
@@ -38,8 +39,8 @@ def state_cmd(device_id, **state):
 
 
 async def test_requests_go_to_the_local_api_with_the_raw_key(hass, hub_http, ids):
-    _, url, _, headers = hub_http.calls("get", "devices")[0]
-    assert str(url) == f"{HUB_URL}/devices"
+    _, url, _, headers = hub_http.calls("get", "hub/poll")[0]
+    assert (url.path, dict(url.query)) == (f"/cc/1.14/hub/poll", {"ts": "0", "cozify_uuid": "home-assistant"})
     assert headers["Authorization"] == "hub-key"  # the hub key as such, no "Bearer"
     assert "X-Hub-Key" not in headers
 
@@ -236,7 +237,7 @@ async def test_switch(hass, hub_http, ids):
     ]
     # devices with a platform of their own are not switches as well
     switches = {k for k, v in ids.items() if v.startswith("switch.")}
-    assert switches == {"hub_dev-plug", "hub_dev-away"}
+    assert switches == {"hub_dev-plug", "hub_dev-away", f"hub_{HUB_ID}_read_only"}
 
 
 async def test_scene(hass, hub_http, ids):
@@ -247,10 +248,10 @@ async def test_scene(hass, hub_http, ids):
 
 
 async def test_a_command_is_read_back_from_the_hub(hass, hub_http, ids):
-    polls = len(hub_http.calls("get", "devices"))
+    polls = len(hub_http.calls("get", "hub/poll"))
     await call(hass, "switch", "turn_on", ids["hub_dev-plug"])
     await hass.async_block_till_done()
-    assert len(hub_http.calls("get", "devices")) == polls + 1
+    assert len(hub_http.calls("get", "hub/poll")) == polls + 1
 
 
 async def test_colour_values_not_in_use_read_as_unknown(hass, hub_http, ids):
@@ -289,3 +290,20 @@ async def test_the_hub_is_a_device_and_its_devices_are_connected_via_it(hass, hu
     assert hub.via_device_id is None
     assert all(d.via_device_id == hub.id for key, d in devices.items() if key != (DOMAIN, f"hub_{HUB_ID}"))
     assert "hub_dev-plug" in ids and "hub_dev-plug_active_power" in ids  # hub_<device id>[_<key>]
+
+
+async def test_a_valve_that_counted_0_to_100_still_does_after_a_restart(hass, hub_http, ids):
+    from homeassistant.helpers.restore_state import RestoredExtraData
+    from custom_components.cozify.hub.valve import CozifyHubValve
+    entity = hass.data["entity_components"]["valve"].get_entity(ids["hub_dev-valve"])
+    entity._percent_scale = True
+    stored = entity.extra_restore_state_data.as_dict()
+    assert stored == {"percent_scale": True}
+    fresh = CozifyHubValve(entity.coordinator, "dev-valve")
+    with patch.object(CozifyHubValve, "async_get_last_extra_data", AsyncMock(return_value=RestoredExtraData(stored))):
+        await fresh.async_added_to_hass()
+    assert fresh._percent_scale is True
+    plain = CozifyHubValve(entity.coordinator, "dev-valve")
+    with patch.object(CozifyHubValve, "async_get_last_extra_data", AsyncMock(return_value=None)):
+        await plain.async_added_to_hass()
+    assert plain._percent_scale is False
